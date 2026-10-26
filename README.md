@@ -5,7 +5,7 @@ Static recipe card viewer served by nginx. Week folders and images are read from
 ## Run on a NAS (Docker)
 
 1. Publish a release (tag `v*`, e.g. `v1.0.0`) or use `ghcr.io/rkanson/recipes-viewer:latest` after the first release build.
-2. Make the package public once (GitHub → Packages → recipes-viewer → Package settings), or log in to `ghcr.io` on the NAS.
+2. Leave the GHCR package **private** (default). Log the NAS into `ghcr.io` once (see below).
 3. Use the included [`docker-compose.yml`](docker-compose.yml). The only required mount is your recipe tree:
 
    ```yaml
@@ -16,6 +16,19 @@ Static recipe card viewer served by nginx. Week folders and images are read from
    Do **not** mount over `/usr/share/nginx/html`; the SPA lives in the image under `/usr/share/nginx/html/app/`.
 
 4. Open `http://<host>:8095/app` (port is configurable).
+
+### Synology + private GHCR
+
+1. GitHub → **Settings → Developer settings → Personal access tokens** → create a token with **`read:packages`** (classic PAT is fine).
+2. Synology **Container Manager → Registry → Add**:
+   - URL: `https://ghcr.io`
+   - Username: your GitHub username
+   - Password: the PAT (not your GitHub password)
+3. Create the project from [`docker-compose.yml`](docker-compose.yml) (or download the compose file from the GitHub Release). Image reference:
+
+   `ghcr.io/rkanson/recipes-viewer:v1.0.0` (or whatever tag you released)
+
+4. If pull fails with “denied”, confirm the package exists under **Packages** on GitHub and the token has `read:packages`.
 
 ### Upgrades
 
