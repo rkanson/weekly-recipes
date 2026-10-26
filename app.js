@@ -179,6 +179,28 @@
     for (var i = 0; i < ws.length; i++) if (ws[i].iso === iso) return ws[i];
     return null;
   }
+  function weekLabel(w) {
+    var m = /^\d{4}-\d{2}-\d{2}\s*\((.+)\)\s*$/.exec(w.name);
+    if (m) return m[1];
+    if (w.iso) {
+      var d = new Date(w.iso + 'T12:00:00');
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+      }
+    }
+    return w.name;
+  }
+  function defaultWeekIndex(weeks) {
+    var today = Date.now();
+    for (var i = 0; i < weeks.length; i++) {
+      var iso = weeks[i].iso;
+      if (!iso) continue;
+      var p = iso.split('-');
+      var start = new Date(+p[0], +p[1] - 1, +p[2]).getTime();
+      if (today >= start && today < start + 7 * 86400000) return i;
+    }
+    return 0;
+  }
   function weekPath(name) {
     var w = weekByName(name);
     return w && w.iso && weekByIso(w.iso) === w ? APP + w.iso : null;
@@ -313,8 +335,9 @@
     var wanted = route && route.week;
     weekSel.replaceChildren();
     weeks.forEach(function (w) {
-      var o = el('option', null, w.name);
+      var o = el('option', null, weekLabel(w));
       o.value = w.name;
+      o.title = w.name;
       weekSel.appendChild(o);
     });
     weekSel.disabled = weeks.length === 0;
@@ -329,11 +352,15 @@
       renderWeek(wanted).then(function () { if (route.slug) openSlug(route.slug, true); });
       return;
     }
-    // Default: newest week that actually has cards (skips a just-created or unreadable folder).
-    (function tryWeek(i) {
+    // Default: this calendar week first, then other weeks newest-first until one has cards.
+    var order = [defaultWeekIndex(weeks)];
+    for (var j = 0; j < weeks.length; j++) if (order.indexOf(j) < 0) order.push(j);
+    (function tryOrder(k) {
+      if (k >= order.length) return;
+      var i = order[k];
       weekSel.value = weeks[i].name;
       renderWeek(weeks[i].name).then(function (count) {
-        if (count === 0 && i + 1 < weeks.length) tryWeek(i + 1);
+        if (count === 0) tryOrder(k + 1);
       });
     })(0);
   }
@@ -345,14 +372,55 @@
     return false;
   }
 
+  var btnRefresh = $('refresh');
   function start(keepSelection) {
     var keep = keepSelection && current.week ? current.week : null;
+    document.body.classList.add('refreshing');
     loadWeeks().then(function (weeks) { populateWeeks(weeks, keep ? { week: keep, slug: null } : routeFromUrl()); })
-      .catch(function (err) { setStatus('Could not load the recipe folders (' + err.message + ').', true); });
+      .catch(function (err) { setStatus('Could not load the recipe folders (' + err.message + ').', true); })
+      .finally(function () { document.body.classList.remove('refreshing'); });
   }
 
   weekSel.addEventListener('change', function () { renderWeek(weekSel.value); window.scrollTo(0, 0); });
-  $('refresh').addEventListener('click', function () { start(true); });
+  btnRefresh.addEventListener('click', function () { start(true); });
+
+  // Pull down at the top of the page to refresh (matches the error hint).
+  (function () {
+    var ptr = { active: false, startY: 0, pulling: false };
+    function scrollTop() { return window.scrollY || document.documentElement.scrollTop || 0; }
+    function setPull(px) {
+      document.body.style.setProperty('--ptr-offset', Math.min(px, 96) + 'px');
+      document.body.classList.toggle('ptr-pulling', px > 8);
+    }
+    window.addEventListener('touchstart', function (e) {
+      if (!viewer.hidden || e.touches.length !== 1 || scrollTop() > 2) return;
+      ptr.active = true;
+      ptr.startY = e.touches[0].clientY;
+      ptr.pulling = false;
+      document.body.classList.add('ptr-ready');
+    }, { passive: true });
+    window.addEventListener('touchmove', function (e) {
+      if (!ptr.active || !viewer.hidden) return;
+      var dy = e.touches[0].clientY - ptr.startY;
+      if (dy <= 0) { setPull(0); return; }
+      if (dy > 12) ptr.pulling = true;
+      if (ptr.pulling) {
+        setPull(dy * 0.45);
+        if (dy > 10 && e.cancelable) e.preventDefault();
+      }
+    }, { passive: false });
+    function endPull() {
+      if (!ptr.active) return;
+      var offset = parseFloat((document.body.style.getPropertyValue('--ptr-offset') || '0').replace('px', '')) || 0;
+      ptr.active = false;
+      document.body.classList.remove('ptr-ready', 'ptr-pulling');
+      setPull(0);
+      if (ptr.pulling && offset >= 52) start(true);
+      ptr.pulling = false;
+    }
+    window.addEventListener('touchend', endPull);
+    window.addEventListener('touchcancel', endPull);
+  })();
 
   // ---- full-screen viewer -------------------------------------------------------------
   var idx = 0, z = { s: 1, x: 0, y: 0 };
@@ -544,6 +612,12 @@
   function releaseWake() {
     if (wakeLock) wakeLock.release().catch(function () {});
     wakeLock = null; btnWake.classList.remove('on'); btnWake.textContent = 'Keep screen on';
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(function () { /* optional */ });
+    });
   }
 
   start(false);
