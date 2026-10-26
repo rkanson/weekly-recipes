@@ -61,4 +61,12 @@ The app files in the repo root are copied into the image at build time. After ed
 
 ## Releases
 
-Pushing a tag matching `v*` builds a multi-arch image (`linux/amd64`, `linux/arm64`) to `ghcr.io/rkanson/recipes-viewer` and creates a GitHub Release with `docker-compose.yml` attached.
+Merges to `main` are versioned with [autotag](https://github.com/autotag-dev/autotag): the **Autotag** workflow creates the next `v*` tag from commit messages, pushes it, and the **Release** workflow builds the image and publishes a GitHub Release.
+
+Version bumps (include in the merge commit message or PR title):
+
+- `[major]` or `#major` — breaking change (e.g. `v2.0.0`)
+- `[minor]` or `#minor` — new feature (e.g. `v1.1.0`)
+- `[patch]` or `#patch` — bug fix (omit for a default patch bump)
+
+You can still push a `v*` tag manually; that also triggers **Release**. Run **Autotag** from the Actions tab (`workflow_dispatch`) to tag `main` without a new merge.

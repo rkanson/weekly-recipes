@@ -1,0 +1,61 @@
+name: Autotag
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: autotag-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install autotag
+        env:
+          AUTOTAG_VERSION: v1.4.3
+          AUTOTAG_SHA256: 85e7ec97d732800bb838085fd3f2e19b2aa2ee3a8da0db7fd0aaf4113a279f3a
+        run: |
+          curl -fsSLo /usr/local/bin/autotag \
+            "https://github.com/autotag-dev/autotag/releases/download/${AUTOTAG_VERSION}/autotag_linux_amd64"
+          echo "${AUTOTAG_SHA256}  /usr/local/bin/autotag" | sha256sum -c -
+          chmod +x /usr/local/bin/autotag
+
+      - name: Prepare git history
+        run: |
+          git fetch --tags --unshallow --prune || git fetch --tags --prune
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Skip when already tagged
+        id: check
+        run: |
+          if ! git rev-list "$(git describe --tags --abbrev=0)..HEAD" | grep -q .; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "HEAD is at the latest tag; nothing to release."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create version tag
+        if: steps.check.outputs.skip != 'true'
+        run: autotag
+
+      - name: Push tag
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="$(git describe --tags --abbrev=0)"
+          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}"
+          git push origin "$TAG"
