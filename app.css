@@ -62,26 +62,10 @@ main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 1
   font-size: .85rem; letter-spacing: .06em; text-transform: uppercase;
   color: var(--muted); margin: 18px 4px 8px;
 }
-/* "This week at a glance": native <details>, collapsed by default. */
-.section-toggle {
-  display: flex; align-items: center; gap: 6px; cursor: pointer;
-  list-style: none; border-radius: 8px; margin: 18px 0 8px; padding: 6px 4px;
-}
-.section-toggle::-webkit-details-marker { display: none; }
-.section-toggle::before {
-  content: "\25B8"; color: var(--muted); font-size: .9rem; line-height: 1;
-  transition: transform .15s ease-out;
-}
-details[open] > .section-toggle::before { transform: rotate(90deg); }
-.section-toggle h2 { margin: 0 !important; }
-.section-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.section-toggle:hover h2 { color: var(--ink); }
 .grid {
   display: grid; gap: 12px;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 }
-/* Weekly previews: one per row, full width. */
-.section.overview .grid { grid-template-columns: 1fr; }
 /* Phones: one column of tiles. */
 @media (max-width: 599px) {
   .grid { grid-template-columns: 1fr; }
@@ -100,7 +84,6 @@ details[open] > .section-toggle::before { transform: rotate(90deg); }
 }
 /* No photo for this dish: show the whole card instead of cropping it. */
 .tile.card img { object-fit: contain; }
-.section.overview .tile img { aspect-ratio: auto; height: auto; object-fit: contain; }
 .tile .cap { display: block; padding: 8px 10px 10px; font-size: .92rem; font-weight: 600; }
 
 /* Full-screen viewer */
@@ -136,15 +119,17 @@ details[open] > .section-toggle::before { transform: rotate(90deg); }
 .wake-btn {
   position: absolute; z-index: 3; left: 50%; transform: translateX(-50%);
   bottom: calc(env(safe-area-inset-bottom) + 12px);
-  border: 0; border-radius: 20px; padding: 8px 14px;
-  background: rgba(255,255,255,.18); color: #fff; font: inherit; font-size: .9rem;
+  border: 1px solid rgba(255,255,255,.35); border-radius: 20px; padding: 8px 14px;
+  background: rgba(0,0,0,.72); color: #fff; font: inherit; font-size: .9rem; font-weight: 600;
+  box-shadow: 0 2px 12px rgba(0,0,0,.45);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
-.wake-btn.on { background: #e9c46a; color: #222; }
+.wake-btn.on { background: #e9c46a; color: #222; border-color: #e9c46a; }
 @media (hover: none) { .nav-btn { background: rgba(0,0,0,.2); } }
 
 @media (prefers-reduced-motion: reduce) {
   body.ptr-ready main { transition: none; }
   body.refreshing #refresh { animation: none; }
   .viewer-img { transition: none !important; }
-  .section-toggle::before { transition: none; }
 }

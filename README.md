@@ -2,6 +2,16 @@
 
 Static recipe card viewer served by nginx. Week folders and images are read from a host directory via JSON autoindex; the web app ships inside the container image.
 
+### Recipe file names (per week folder)
+
+Cards use **meal slots**, not weekdays:
+
+- Dinners: `D1 …`, `D2 …` (e.g. `D1 Turkey Tacos.png`)
+- Breakfasts: `B1 …`, `B2 …`
+- Lunches: `L1 …`, `L2 …`
+
+Legacy `3 Wed - …` dinner names still work; URLs use `d3` (old `/wed` links still open the card).
+
 ## Run on a NAS (Docker)
 
 1. Publish a release (tag `v*`, e.g. `v1.0.0`) or use `ghcr.io/rkanson/recipes-viewer:latest` after the first release build.

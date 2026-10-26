@@ -18,19 +18,21 @@
   var PHOTO_GROUPS = { dinners: 1, breakfasts: 1, lunches: 1, other: 1 };
   var IMAGE_RE = /\.(png|jpe?g)$/i;
   var PREVIEW_RE = /preview|overview/i;
+  // Meal slots in a week (D1, B1, L2), not calendar weekdays. Legacy dinners: "3 Wed - …".
+  var SLOT_PREFIX_RE = /^([dbl]\d+|\d+)\s+/i;
+  var LABEL_PREFIX_RE = /^[a-z]+\s+-\s+/i;
+  var LEGACY_DINNER_RE = /^\d+\s/;
   var GROUPS = [
-    { key: 'overview', title: 'This week at a glance', test: function (n) { return PREVIEW_RE.test(n); } },
-    { key: 'dinners', title: 'Dinners', test: function (n) { return /^\d+\s/.test(n); } },
+    { key: 'dinners', title: 'Dinners', test: function (n) { return /^d\d+\s/i.test(n) || LEGACY_DINNER_RE.test(n); } },
     { key: 'breakfasts', title: 'Breakfasts', test: function (n) { return /^b\d+\s/i.test(n); } },
-    { key: 'lunches', title: 'Lunches', test: function (n) { return /^l\d+\s/i.test(n); } },
-    { key: 'other', title: 'More', test: function () { return true; } }
+    { key: 'lunches', title: 'Lunches', test: function (n) { return /^l\d+\s/i.test(n); } }
   ];
 
   var collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   var BASE = new URL('/', window.location.href); // the Recipes web root (absolute, so nested /app/... paths work)
   var APP = '/app/';
   // Clean URLs: /app/<YYYY-MM-DD> for a week, /app/<YYYY-MM-DD>/<slug> for a card
-  // (slug = mon..sun, b1, l2, dinners-preview, ...). nginx serves index.html for these.
+  // (slug = d1, b1, l2, …). nginx serves index.html for these.
   var ROUTE_RE = /^(\d{4}-\d{2}-\d{2})(?:\/([a-z0-9-]+))?\/?$/;
 
   // ---- dom ------------------------------------------------------------------
@@ -94,18 +96,17 @@
 
   // ---- dish photos (thumbnails) ----------------------------------------------
   // Tiles show the raw dish photo from Recipes/Photos; tapping still opens the card.
-  // Card "3 Wed - Spaghetti.png" -> dish "Spaghetti" -> photo "Spaghetti with Meat Sauce.jpg".
+  // Card "D1 Spaghetti.png" (or legacy "3 Wed - Spaghetti.png") -> dish "Spaghetti" -> photo match.
   // If there is no photo (or Photos can't be listed), the tile falls back to the card.
   var photos = { list: [], promise: null };
 
   function normDish(s) {
     return s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
   }
-  function cardDish(file) {
-    return file.replace(/\.[^.]+$/, '')
-      .replace(/^(\d+|[bl]\d+)\s+/i, '')       // "3 " / "B1 "
-      .replace(/^[a-z]+\s+-\s+/i, '');          // "Wed - " / "Breakfast - "
+  function cardBaseName(file) {
+    return file.replace(/\.[^.]+$/, '').replace(SLOT_PREFIX_RE, '').replace(LABEL_PREFIX_RE, '').trim();
   }
+  function cardDish(file) { return cardBaseName(file); }
   function loadPhotos(hasDir) {
     if (!hasDir) { photos = { list: [], promise: Promise.resolve() }; return photos.promise; }
     var p = getListing(dirUrl(PHOTOS_DIR)).then(function (items) {
@@ -160,13 +161,18 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
   function slugify(s) { return s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
-  // "3 Wed - Spaghetti.png" -> "wed"; "B1 Breakfast - ..." -> "b1"; "weekly-dinners-preview.jpg" -> "dinners-preview".
+  // "D1 Spaghetti.png" -> "d1"; legacy "3 Wed - …" -> "d3" (weekday slugs kept as aliases).
   function cardSlug(file) {
     var base = file.replace(/\.[^.]+$/, ''), m;
-    if ((m = /^\d+\s+([a-z]+)\s+-/i.exec(base))) return slugify(m[1]);
-    if ((m = /^([bl]\d+)\s/i.exec(base))) return m[1].toLowerCase();
+    if ((m = /^([dbl]\d+)\s/i.exec(base))) return m[1].toLowerCase();
+    if ((m = /^(\d+)\s/i.exec(base))) return 'd' + m[1];
     if (PREVIEW_RE.test(base)) return slugify(base.replace(/^weekly[-_\s]*/i, '')) || 'preview';
-    return slugify(base) || 'card';
+    return slugify(cardBaseName(file)) || 'card';
+  }
+  function cardSlugAliases(file) {
+    var base = file.replace(/\.[^.]+$/, ''), m, aliases = [];
+    if ((m = /^\d+\s+([a-z]+)\s+-/i.exec(base))) aliases.push(slugify(m[1]));
+    return aliases;
   }
   function weekByName(name) {
     var ws = current.weeks || [];
@@ -239,7 +245,7 @@
       base = base.replace(/[-_]+/g, ' ').trim();
       return base.charAt(0).toUpperCase() + base.slice(1);
     }
-    return base.replace(/^(\d+|[bl]\d+)\s+/i, '');
+    return cardBaseName(file);
   }
 
   function renderWeek(week) {
@@ -253,7 +259,9 @@
       var items = res[0];
       if (token !== current.token) return -1;
       var files = items
-        .filter(function (x) { return x.type === 'file' && IMAGE_RE.test(x.name) && x.name.charAt(0) !== '.'; })
+        .filter(function (x) {
+          return x.type === 'file' && IMAGE_RE.test(x.name) && x.name.charAt(0) !== '.' && !PREVIEW_RE.test(x.name);
+        })
         .map(function (x) { return x.name; });
 
       var buckets = GROUPS.map(function () { return []; });
@@ -262,14 +270,8 @@
           if (GROUPS[i].test(n)) { buckets[i].push(n); break; }
         }
       });
-      buckets.forEach(function (b, i) {
-        b.sort(function (x, y) {
-          if (GROUPS[i].key === 'overview') {
-            var dx = /dinner/i.test(x) ? 0 : 1, dyy = /dinner/i.test(y) ? 0 : 1;
-            if (dx !== dyy) return dx - dyy;
-          }
-          return collator.compare(x, y);
-        });
+      buckets.forEach(function (b) {
+        b.sort(function (x, y) { return collator.compare(x, y); });
       });
 
       current.images = [];
@@ -277,24 +279,16 @@
       var frag = document.createDocumentFragment();
       buckets.forEach(function (b, gi) {
         if (!b.length) return;
-        var sec;
-        if (GROUPS[gi].key === 'overview') {
-          // Weekly previews sit in a native disclosure, collapsed by default.
-          sec = el('details', 'section ' + GROUPS[gi].key);
-          var sum = el('summary', 'section-toggle');
-          sum.appendChild(el('h2', null, GROUPS[gi].title));
-          sec.appendChild(sum);
-        } else {
-          sec = el('section', 'section ' + GROUPS[gi].key);
-          sec.appendChild(el('h2', null, GROUPS[gi].title));
-        }
+        var sec = el('section', 'section ' + GROUPS[gi].key);
+        sec.appendChild(el('h2', null, GROUPS[gi].title));
         var grid = el('div', 'grid');
         b.forEach(function (name) {
           var idx = current.images.length;
           var slug = cardSlug(name), base = slug, k = 2;
           while (seen[slug]) slug = base + '-' + (k++);
           seen[slug] = 1;
-          var item = { name: name, src: fileUrl(week, name), caption: prettyName(name), slug: slug };
+          var aliases = cardSlugAliases(name);
+          var item = { name: name, src: fileUrl(week, name), caption: prettyName(name), slug: slug, slugAliases: aliases };
           current.images.push(item);
           var tile = el('button', 'tile');
           tile.type = 'button';
@@ -367,7 +361,13 @@
 
   function openSlug(slug, push) {
     for (var i = 0; i < current.images.length; i++) {
-      if (current.images[i].slug === slug) { openViewer(i, push); return true; }
+      var it = current.images[i];
+      if (it.slug === slug) { openViewer(i, push); return true; }
+      if (it.slugAliases) {
+        for (var a = 0; a < it.slugAliases.length; a++) {
+          if (it.slugAliases[a] === slug) { openViewer(i, push); return true; }
+        }
+      }
     }
     return false;
   }
