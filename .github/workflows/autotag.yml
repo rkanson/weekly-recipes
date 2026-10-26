@@ -16,12 +16,12 @@ concurrency:
 
 jobs:
   tag:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       skipped: ${{ steps.check.outputs.skip }}
       tag: ${{ steps.push.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -69,6 +69,6 @@ jobs:
   release:
     needs: tag
     if: needs.tag.outputs.skipped != 'true' && needs.tag.outputs.tag != ''
-    uses: ./.github/workflows/release-reusable.yml
+    uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
