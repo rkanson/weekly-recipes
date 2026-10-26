@@ -69,4 +69,6 @@ Version bumps (include in the merge commit message or PR title):
 - `[minor]` or `#minor` — new feature (e.g. `v1.1.0`)
 - `[patch]` or `#patch` — bug fix (omit for a default patch bump)
 
-You can still push a `v*` tag manually; that also triggers **Release**. Run **Autotag** from the Actions tab (`workflow_dispatch`) to tag `main` without a new merge.
+You can still push a `v*` tag manually from your machine; that triggers **Release** on the tag push. Tags created inside **Autotag** use `GITHUB_TOKEN`, which does not start other workflows on GitHub, so **Autotag** runs **Release** in the same pipeline after pushing the tag.
+
+If a release was skipped, run **Release** manually (Actions → Release → Run workflow) and enter the tag (e.g. `v1.0.3`).

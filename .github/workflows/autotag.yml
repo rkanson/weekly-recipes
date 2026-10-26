@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: autotag-${{ github.ref }}
@@ -16,6 +17,9 @@ concurrency:
 jobs:
   tag:
     runs-on: ubuntu-latest
+    outputs:
+      skipped: ${{ steps.check.outputs.skip }}
+      tag: ${{ steps.push.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +56,7 @@ jobs:
         run: autotag
 
       - name: Push tag
+        id: push
         if: steps.check.outputs.skip != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,3 +64,11 @@ jobs:
           TAG="$(git describe --tags --abbrev=0)"
           git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}"
           git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: tag
+    if: needs.tag.outputs.skipped != 'true' && needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/release-reusable.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
