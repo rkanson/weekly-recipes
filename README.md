@@ -53,11 +53,20 @@ volumes:
   - /path/to/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 ```
 
-Start from [`docker/nginx.conf`](docker/nginx.conf) (recipe root is `/recipes`, not `/usr/share/nginx/html`). Include `sw.js` in the app static-file location if you serve a custom config.
+Start from [`docker/nginx.conf`](docker/nginx.conf) (recipe root is `/recipes`, not `/usr/share/nginx/html`). Serve `sw.js` at `/sw.js` (site scope) as well as under `/app/` if you use a custom config, so offline recipe images work.
 
 ## Development
 
-The app files in the repo root are copied into the image at build time. After editing them, cut a new release tag to rebuild.
+Source lives in `src/` (TypeScript, ES modules). The bundled `app.js` is generated at build time.
+
+```bash
+npm ci
+npm run build    # writes app.js
+npm run typecheck
+npm test         # Playwright against tests/fixtures
+```
+
+The Docker image runs `npm run build` in a multi-stage build. After editing the app, cut a new release tag to rebuild and publish.
 
 ## Releases
 

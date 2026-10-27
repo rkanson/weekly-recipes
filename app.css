@@ -5,7 +5,21 @@
   --brand: #2f5d50;
   --card: #ffffff;
   --line: #e3ddd3;
-  color-scheme: light;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141a18;
+    --ink: #e8ece9;
+    --muted: #9aa8a2;
+    --brand: #3d7a68;
+    --card: #1e2825;
+    --line: #2f3b37;
+  }
+  .week-pick select { background: #1e2825; color: var(--ink); }
+  .tile img { background: #252f2c; }
+  .status.error { color: #f0a8a8; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -26,6 +40,8 @@ body {
   box-shadow: 0 1px 6px rgba(0,0,0,.15);
 }
 .title { margin: 0; font-size: 1.15rem; font-weight: 700; white-space: nowrap; }
+.week-step { width: 36px; height: 36px; font-size: 1.5rem; }
+.week-step:disabled { opacity: .35; cursor: default; }
 .week-pick { flex: 1; min-width: 0; }
 .week-pick select {
   width: 100%; font: inherit; font-size: 1rem;
