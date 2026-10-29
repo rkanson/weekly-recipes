@@ -8,11 +8,6 @@ const recipesRoot = join(root, 'tests/fixtures/recipes');
 const appRoot = join(root, 'app.js');
 const port = Number(process.env.TEST_PORT || 9876);
 
-const tinyPng = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64'
-);
-
 function jsonListing(dir) {
   const entries = readdirSync(dir, { withFileTypes: true });
   return entries
@@ -100,7 +95,8 @@ const server = http.createServer((req, res) => {
     if (existsSync(file)) {
       const ext = extname(file).toLowerCase();
       if (ext === '.png' || ext === '.jpg' || ext === '.jpeg') {
-        return send(res, 200, ext === '.png' ? tinyPng : tinyPng, 'image/png');
+        const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+        return send(res, 200, readFileSync(file), types[ext]);
       }
     }
   }

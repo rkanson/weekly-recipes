@@ -10,7 +10,8 @@ export const EXCLUDE: Record<string, number> = { app: 1, deals: 1, photos: 1 };
 export const PHOTOS_DIR = 'Photos';
 export const IMAGE_RE = /\.(png|jpe?g)$/i;
 export const PREVIEW_RE = /preview|overview/i;
-export const SLOT_PREFIX_RE = /^([dbl]\d+|\d+)\s+/i;
+/** Leading meal slot (`B1`, `L2`, `D1`, `3`), including a following " - " when present. */
+export const SLOT_PREFIX_RE = /^([dbl]\d+|\d+)\s+(?:-\s+)?/i;
 export const LABEL_PREFIX_RE = /^[a-z]+\s+-\s+/i;
 export const BONUS_PREFIX_RE = /^bonus(\s+-\s+|\s+)/i;
 
@@ -28,7 +29,22 @@ function fileBase(n: string): string {
   return n.replace(/\.[^.]+$/, '').replace(SLOT_PREFIX_RE, '');
 }
 
+function landsOnWeekdayOrBonus(n: string): boolean {
+  const base = fileBase(n);
+  return WEEKDAY_GROUP_DEFS.some(({ re }) => re.test(base)) || BONUS_PREFIX_RE.test(base);
+}
+
 export const GROUPS = [
+  {
+    key: 'breakfast',
+    title: 'Breakfast',
+    test: (n: string) => /^b\d+\s+/i.test(n) && !landsOnWeekdayOrBonus(n)
+  },
+  {
+    key: 'lunch',
+    title: 'Lunch',
+    test: (n: string) => /^l\d+\s+/i.test(n) && !landsOnWeekdayOrBonus(n)
+  },
   ...WEEKDAY_GROUP_DEFS.map(({ key, title, re }) => ({
     key,
     title,

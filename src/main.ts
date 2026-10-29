@@ -65,7 +65,6 @@ function applyWeeksFromListing(
 
 function start(keepSelection: boolean): void {
   const epoch = weekChoiceEpoch;
-  document.body.classList.add('refreshing');
   setStatus(statusEl, 'Loading weeks…');
 
   const url = dirUrl(null);
@@ -81,8 +80,7 @@ function start(keepSelection: boolean): void {
   })
     .catch((err: Error) => {
       setStatus(statusEl, 'Could not load the recipe folders (' + err.message + ').', true);
-    })
-    .finally(() => document.body.classList.remove('refreshing'));
+    });
 }
 
 weekSel.addEventListener('change', () => {
@@ -101,10 +99,8 @@ bindWeekNav(weekPrev, weekNext, (name) => {
   window.scrollTo(0, 0);
 });
 
-$('refresh').addEventListener('click', () => start(true));
-
 bindPullToRefresh(() => start(true), () => viewer.hidden);
-bindWakeLock([$('wake') as HTMLButtonElement, $('viewer-wake') as HTMLButtonElement]);
+bindWakeLock([$('viewer-wake') as HTMLButtonElement]);
 
 const showCookedBtn = $('show-cooked') as HTMLButtonElement;
 

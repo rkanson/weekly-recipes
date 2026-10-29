@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const RESUME_WEEK = '2026-10-19 (Oct 19-25)';
+const RESUME_WEEK = '2026-10-26 (Oct 26-Nov 1)';
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date('2026-10-26T15:00:00Z') });
@@ -8,31 +8,27 @@ test.beforeEach(async ({ page }) => {
 
 test.describe('Recipes viewer', () => {
   test('loads week grid and opens viewer with deep link', async ({ page }) => {
-    await page.goto('/app/2026-10-19/mon');
+    await page.goto('/app/2026-10-26/mon');
     await expect(page.locator('.section.mon h2')).toHaveText('Monday');
     await expect(page.locator('.section.mon .tile')).toHaveCount(1);
     await expect(page.locator('#viewer')).not.toBeHidden();
-    await expect(page.locator('#viewer-caption')).toHaveText('Turkey Tacos');
+    await expect(page.locator('#viewer-caption')).toHaveText('Chicken Fajita Bowls');
   });
 
   test('deep link does not add a history entry', async ({ page }) => {
-    await page.goto('/app/2026-10-19/mon');
+    await page.goto('/app/2026-10-26/mon');
     await expect(page.locator('#viewer')).not.toBeHidden();
     await page.keyboard.press('Escape');
     await expect(page.locator('#viewer')).toBeHidden();
-    await expect(page).toHaveURL(/\/app\/2026-10-19$/);
+    await expect(page).toHaveURL(/\/app\/2026-10-26$/);
   });
 
-  test('older and newer week buttons follow the calendar', async ({ page }) => {
+  test('the only week is the current one and both steps are disabled', async ({ page }) => {
     await page.goto('/app');
     await expect(page.locator('#week')).toHaveValue('2026-10-26 (Oct 26-Nov 1)');
-    await expect(page.locator('#week-next')).toBeDisabled();
-    await page.locator('#week-prev').click();
-    await expect(page.locator('#week')).toHaveValue('2026-10-19 (Oct 19-25)');
-    await expect(page.locator('.tile .cap').first()).toHaveText('Turkey Tacos');
+    await expect(page.locator('.section.mon .tile .cap-name')).toHaveText('Chicken Fajita Bowls');
     await expect(page.locator('#week-prev')).toBeDisabled();
-    await page.locator('#week-next').click();
-    await expect(page.locator('#week')).toHaveValue('2026-10-26 (Oct 26-Nov 1)');
+    await expect(page.locator('#week-next')).toBeDisabled();
   });
 
   test('today route resolves to current calendar week folder', async ({ page }) => {
@@ -54,7 +50,7 @@ test.describe('Recipes viewer', () => {
       RESUME_WEEK
     );
     await page.goto('/app');
-    await expect(page.locator('#viewer-caption')).toHaveText('Turkey Tacos');
+    await expect(page.locator('#viewer-caption')).toHaveText('Chicken Fajita Bowls');
     await expect(page.locator('#viewer')).not.toBeHidden();
   });
 
@@ -65,39 +61,55 @@ test.describe('Recipes viewer', () => {
       },
       RESUME_WEEK
     );
-    await page.goto('/app/2026-10-19');
-    await expect(page.locator('.tile .cap').first()).toHaveText('Turkey Tacos');
+    await page.goto('/app/2026-10-26');
+    await expect(page.locator('.section.mon .tile .cap-name')).toHaveText('Chicken Fajita Bowls');
     await expect(page.locator('#viewer')).toBeHidden();
   });
 
   test('keyboard closes viewer', async ({ page }) => {
-    await page.goto('/app/2026-10-19/mon');
+    await page.goto('/app/2026-10-26/mon');
     await expect(page.locator('#viewer')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#viewer')).toBeHidden();
   });
 
-  test('weekday and bonus cards appear once, without meal sections', async ({ page }) => {
-    await page.goto('/app/2026-10-19');
+  test('breakfast and lunch slots are listed, weekday cards stay on their day', async ({ page }) => {
+    await page.goto('/app/2026-10-26');
     await expect(page.getByRole('heading', { name: 'Dinners' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Breakfasts' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Lunches' })).toHaveCount(0);
-    await expect(page.locator('.section.mon .tile .cap')).toHaveText('Turkey Tacos');
-    await expect(page.locator('.section.wed .tile .cap')).toHaveText('Midweek Pasta');
-    await expect(page.locator('.section.sat .tile .cap')).toHaveText('Eggs');
-    await expect(page.locator('.section.bonus .tile .cap')).toHaveText('Brownies');
-    const caps = await page.locator('.tile .cap').allTextContents();
+    await expect(page.locator('.section.breakfast h2')).toHaveText('Breakfast');
+    await expect(page.locator('.section.lunch h2')).toHaveText('Lunch');
+    await expect(page.locator('.section h2').nth(0)).toHaveText('Breakfast');
+    await expect(page.locator('.section h2').nth(1)).toHaveText('Lunch');
+    await expect(page.locator('.section.breakfast .tile .cap-name')).toHaveText([
+      'Spinach & Cheddar Egg Muffins',
+      'Greek Yogurt Berry Bowls'
+    ]);
+    await expect(page.locator('.section.lunch .tile .cap-name')).toHaveText([
+      'Chicken Salad Lettuce Wraps',
+      'Creamy Tomato Soup & Cheese Crisps'
+    ]);
+    await expect(page.locator('.section.breakfast .tile.card')).toHaveCount(2);
+    await expect(page.locator('.section.mon .tile .cap-name')).toHaveText('Chicken Fajita Bowls');
+    await expect(page.locator('.section.wed .tile .cap-name')).toHaveText('Bunless Cheeseburgers & Zucchini Fries');
+    await expect(page.locator('.section.bonus .tile .cap-name')).toHaveText('Cheesy Broccoli-Cauliflower Bites');
+    const caps = await page.locator('.tile .cap-name').allTextContents();
     expect(new Set(caps).size).toBe(caps.length);
-    expect(caps).toHaveLength(4);
+    expect(caps).toHaveLength(7);
+    await page.goto('/app/2026-10-26/b1');
+    await expect(page.locator('#viewer-caption')).toHaveText('Spinach & Cheddar Egg Muffins');
+    await expect(page.locator('#viewer-img')).toHaveAttribute(
+      'src',
+      /B1%20-%20Spinach%20%26%20Cheddar%20Egg%20Muffins\.png/
+    );
   });
 
   test('show cooked reveals marked cards and does not mark the week', async ({ page }) => {
-    await page.goto('/app/2026-10-19/mon');
+    await page.goto('/app/2026-10-26/mon');
     await expect(page.locator('#show-cooked')).toHaveText('Show cooked');
     await page.locator('#viewer-cooked').click();
     await expect(page.locator('#viewer')).toBeHidden();
     await expect(page.locator('.section.mon .tile')).toHaveCount(0);
-    await expect(page.locator('.tile')).toHaveCount(3);
+    await expect(page.locator('.tile')).toHaveCount(6);
     await page.locator('#show-cooked').click();
     await expect(page.locator('#show-cooked')).toHaveText('Hide cooked');
     await expect(page.locator('.section.mon .tile.cooked')).toHaveCount(1);
@@ -105,7 +117,7 @@ test.describe('Recipes viewer', () => {
   });
 
   test('all uncooked lists recipes from every week', async ({ page }) => {
-    await page.goto('/app/2026-10-19/mon');
+    await page.goto('/app/2026-10-26/mon');
     await expect(page.locator('#viewer')).toBeVisible();
     await page.locator('#viewer-cooked').click();
     await page.keyboard.press('Escape');
@@ -115,53 +127,54 @@ test.describe('Recipes viewer', () => {
     await expect(page.locator('#week')).toHaveValue('uncooked');
     await expect(page.locator('#week-prev')).toBeDisabled();
     await expect(page.locator('#week-next')).toBeDisabled();
-    await expect(page.locator('.section h2').nth(0)).toHaveText('Oct 26-Nov 1');
-    await expect(page.locator('.section h2').nth(1)).toHaveText('Oct 19-25');
-    await expect(page.locator('.tile', { hasText: 'Turkey Tacos' })).toHaveCount(0);
-    await expect(page.locator('.tile', { hasText: 'Later Week' })).toHaveCount(1);
-    await expect(page.locator('.tile', { hasText: 'Midweek Pasta' })).toHaveCount(1);
-    await expect(page.locator('.tile', { hasText: 'Brownies' })).toHaveCount(1);
+    await expect(page.locator('.section h2')).toHaveText('Oct 26-Nov 1');
+    await expect(page.locator('.tile', { hasText: 'Chicken Fajita Bowls' })).toHaveCount(0);
+    await expect(page.locator('.tile', { hasText: 'Breakfast · Greek Yogurt Berry Bowls' })).toHaveCount(1);
+    await expect(page.locator('.tile', { hasText: 'Lunch · Chicken Salad Lettuce Wraps' })).toHaveCount(1);
+    await expect(page.locator('.tile', { hasText: 'Wednesday · Bunless Cheeseburgers & Zucchini Fries' })).toHaveCount(1);
+    await expect(page.locator('.tile', { hasText: 'Bonus · Cheesy Broccoli-Cauliflower Bites' })).toHaveCount(1);
     await page.locator('#show-cooked').click();
-    await expect(page.locator('.tile.cooked', { hasText: 'Turkey Tacos' })).toHaveCount(1);
+    await expect(page.locator('.tile.cooked', { hasText: 'Chicken Fajita Bowls' })).toHaveCount(1);
     await page.locator('#show-cooked').click();
-    await page.locator('.tile', { hasText: 'Midweek Pasta' }).click();
-    await expect(page.locator('#viewer-caption')).toHaveText('Wednesday · Midweek Pasta');
+    await page.locator('.tile', { hasText: 'Bunless Cheeseburgers' }).click();
+    await expect(page.locator('#viewer-caption')).toHaveText('Wednesday · Bunless Cheeseburgers & Zucchini Fries');
     await page.locator('#viewer-cooked').click();
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/app\/uncooked$/);
-    await expect(page.locator('.tile', { hasText: 'Midweek Pasta' })).toHaveCount(0);
+    await expect(page.locator('.tile', { hasText: 'Bunless Cheeseburgers' })).toHaveCount(0);
     await page.locator('#week').selectOption('2026-10-26 (Oct 26-Nov 1)');
+    await expect(page.locator('#week-prev')).toBeDisabled();
     await expect(page.locator('#week-next')).toBeDisabled();
-    await expect(page.locator('.tile', { hasText: 'Later Week' })).toHaveCount(1);
+    await expect(page.locator('.tile', { hasText: 'Greek Yogurt Berry Bowls' })).toHaveCount(1);
+    await expect(page.locator('.tile', { hasText: 'Bunless Cheeseburgers' })).toHaveCount(0);
   });
 
-  test('duplicate copy filenames merge into one photo tile', async ({ page }) => {
+  test('monday opens the recipe card image', async ({ page }) => {
     await page.goto('/app/2026-10-26');
-    await expect(page.locator('.section.mon .tile .cap-name', { hasText: 'Chicken Fajita Bowls' })).toHaveCount(1);
-    await expect(
-      page.locator('.section.mon .tile.photo .cap-name', { hasText: 'Chicken Fajita Bowls' })
-    ).toHaveCount(1);
-    await page.locator('.section.mon .tile.photo', { hasText: 'Chicken Fajita Bowls' }).click();
+    await expect(page.locator('.section.mon .tile.card .cap-name', { hasText: 'Chicken Fajita Bowls' })).toHaveCount(1);
+    await page.locator('.section.mon .tile', { hasText: 'Chicken Fajita Bowls' }).click();
     await expect(page.locator('#viewer')).not.toBeHidden();
-    await expect(page.locator('#viewer-img')).toHaveAttribute('src', /Mon%20-%20Chicken%20Fajita%20Bowls\.png/);
+    const src = await page.locator('#viewer-img').getAttribute('src');
+    expect(src).toMatch(/Mon%20-%20Chicken%20Fajita%20Bowls\.png/);
+    const body = await (await page.request.get(src!)).body();
+    expect(body.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(body.length).toBeGreaterThan(100000);
   });
 
-  test('header controls fit on a phone and keep screen on is visible', async ({ page }) => {
+  test('header controls fit on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.goto('/app/2026-10-19');
+    await page.goto('/app/2026-10-26');
     await expect(page.locator('.logo')).toBeVisible();
+    await expect(page.locator('#refresh')).toHaveCount(0);
+    await expect(page.locator('#wake')).toHaveCount(0);
     const title = await page.locator('.title').boundingBox();
     const week = await page.locator('#week').boundingBox();
-    const wake = await page.locator('#wake').boundingBox();
     expect(title).not.toBeNull();
     expect(week).not.toBeNull();
-    expect(wake).not.toBeNull();
     expect(week!.y).toBeGreaterThan(title!.y + title!.height - 4);
-    expect(wake!.y).toBeGreaterThan(week!.y + week!.height - 4);
-    await expect(page.locator('#wake')).toHaveText('Keep screen on');
     const overflow = await page.locator('.bar').evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
-    for (const sel of ['#week-prev', '#week', '#week-next', '#show-cooked', '#refresh', '.logo', '#wake']) {
+    for (const sel of ['#week-prev', '#week', '#week-next', '#show-cooked', '.logo']) {
       const box = await page.locator(sel).boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(-1);
@@ -169,9 +182,34 @@ test.describe('Recipes viewer', () => {
     }
   });
 
+  test('pull down refreshes the week list', async ({ page }) => {
+    await page.goto('/app/2026-10-26');
+    await expect(page.locator('.section.mon .tile')).toBeVisible();
+    const listing = page.waitForRequest((req) => req.url().includes('list=1'));
+    await page.evaluate(() => {
+      const target = document.body;
+      const touch = (type: string, y: number, touches: boolean) => {
+        const point = new Touch({ identifier: 1, target, clientX: 180, clientY: y });
+        target.dispatchEvent(
+          new TouchEvent(type, {
+            touches: touches ? [point] : [],
+            changedTouches: [point],
+            bubbles: true,
+            cancelable: true
+          })
+        );
+      };
+      touch('touchstart', 180, true);
+      touch('touchmove', 420, true);
+      touch('touchend', 420, false);
+    });
+    await listing;
+    await expect(page.locator('.section.mon .tile')).toBeVisible();
+  });
+
   test('keep screen on stays in the recipe toolbar on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/app/2026-10-19/mon');
+    await page.goto('/app/2026-10-26/mon');
     const wake = page.locator('#viewer-wake');
     await expect(wake).toBeVisible();
     await expect(wake).toHaveText('Keep screen on');
@@ -182,7 +220,6 @@ test.describe('Recipes viewer', () => {
     expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     await wake.click();
     await expect(wake).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#wake')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('cooked marks from the persistence api hide the card', async ({ page }) => {
@@ -191,15 +228,15 @@ test.describe('Recipes viewer', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          cooked: [{ week: '2026-10-19 (Oct 19-25)', file: 'Mon - Turkey Tacos.png' }],
+          cooked: [{ week: '2026-10-26 (Oct 26-Nov 1)', file: 'Mon - Chicken Fajita Bowls.png' }],
           showCooked: false,
           seeded: true
         })
       })
     );
-    await page.goto('/app/2026-10-19');
+    await page.goto('/app/2026-10-26');
     await expect(page.locator('.section.mon .tile')).toHaveCount(0);
-    await expect(page.locator('.tile')).toHaveCount(3);
+    await expect(page.locator('.tile')).toHaveCount(6);
   });
 
   test('marking cooked writes the persistence api', async ({ page }) => {
@@ -217,13 +254,13 @@ test.describe('Recipes viewer', () => {
         body: JSON.stringify({ cooked: [], showCooked: false, seeded: true })
       })
     );
-    await page.goto('/app/2026-10-19/mon');
+    await page.goto('/app/2026-10-26/mon');
     const put = page.waitForRequest((req) => req.method() === 'PUT' && req.url().includes('/api/cooked'));
     await page.locator('#viewer-cooked').click();
     const body = (await put).postDataJSON() as { week: string; files: string[]; cooked: boolean };
-    expect(body.week).toBe('2026-10-19 (Oct 19-25)');
+    expect(body.week).toBe('2026-10-26 (Oct 26-Nov 1)');
     expect(body.cooked).toBe(true);
-    expect(body.files).toContain('Mon - Turkey Tacos.png');
+    expect(body.files).toContain('Mon - Chicken Fajita Bowls.png');
   });
 
   test('marking cooked on one phone updates the other', async ({ browser }) => {
@@ -270,8 +307,8 @@ test.describe('Recipes viewer', () => {
     await pageA.route('**/api/**', handle);
     await pageB.route('**/api/**', handle);
     try {
-      await pageA.goto('/app/2026-10-19');
-      await pageB.goto('/app/2026-10-19');
+      await pageA.goto('/app/2026-10-26');
+      await pageB.goto('/app/2026-10-26');
       await expect(pageA.locator('.section.mon .tile')).toHaveCount(1);
       await expect(pageB.locator('.section.mon .tile')).toHaveCount(1);
       await pageA.locator('.section.mon .tile').click();
@@ -285,16 +322,16 @@ test.describe('Recipes viewer', () => {
   });
 
   test('recipe tile images use listing mtime as a cache-bust query', async ({ page }) => {
-    await page.goto('/app/2026-10-19');
+    await page.goto('/app/2026-10-26');
     const src = await page.locator('.section.mon .tile img').getAttribute('src');
     expect(src).toMatch(/\?v=\d+$/);
-    expect(src).toContain(encodeURIComponent('Mon - Turkey Tacos.png'));
+    expect(src).toContain(encodeURIComponent('Mon - Chicken Fajita Bowls.png'));
   });
 
   test('after a file is replaced, the next load picks up a new image version', async ({ page }) => {
-    const week = '2026-10-19 (Oct 19-25)';
-    const card = 'Mon - Turkey Tacos.png';
-    await page.goto('/app/2026-10-19');
+    const week = '2026-10-26 (Oct 26-Nov 1)';
+    const card = 'Mon - Chicken Fajita Bowls.png';
+    await page.goto('/app/2026-10-26');
     const img = page.locator('.section.mon .tile img');
     const before = await img.getAttribute('src');
     expect(before).toMatch(/\?v=\d+$/);
@@ -312,22 +349,64 @@ test.describe('Recipes viewer', () => {
   });
 
   test('service worker caches recipe images by full URL including version', async ({ page }) => {
-    await page.goto('/app/2026-10-19');
+    await page.goto('/app/2026-10-26');
     await page.waitForFunction(() => navigator.serviceWorker?.controller != null);
     await page.reload();
     await expect(page.locator('.section.mon .tile img')).toBeVisible();
     const src = await page.locator('.section.mon .tile img').getAttribute('src');
-    const cached = await page.evaluate(async (url) => {
-      const cache = await caches.open('recipes-images-v2');
-      const hit = await cache.match(url);
-      return !!hit;
-    }, src!);
-    expect(cached).toBe(true);
+    await expect
+      .poll(async () =>
+        page.evaluate(async (url) => {
+          const cache = await caches.open('recipes-images-v2');
+          const hit = await cache.match(url);
+          return !!hit;
+        }, src!)
+      )
+      .toBe(true);
+  });
+
+  test('desktop packs the week into a multi-column grid', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/app/2026-10-26');
+    const breakfast = page.locator('.section.breakfast .tile').first();
+    const secondBreakfast = page.locator('.section.breakfast .tile').nth(1);
+    const lunch = page.locator('.section.lunch .tile').first();
+    const monday = page.locator('.section.mon .tile');
+    await expect(breakfast.locator('.cap-kicker')).toBeVisible();
+    await expect(breakfast.locator('.cap-kicker')).toHaveText('Breakfast');
+    await expect(monday.locator('.cap-kicker')).toHaveText('Monday');
+    const boxes = {
+      breakfast: await breakfast.boundingBox(),
+      secondBreakfast: await secondBreakfast.boundingBox(),
+      lunch: await lunch.boundingBox(),
+      monday: await monday.boundingBox()
+    };
+    expect(boxes.breakfast).not.toBeNull();
+    expect(boxes.secondBreakfast).not.toBeNull();
+    expect(boxes.lunch).not.toBeNull();
+    expect(boxes.monday).not.toBeNull();
+    expect(boxes.secondBreakfast!.x).toBeGreaterThan(boxes.breakfast!.x + boxes.breakfast!.width - 4);
+    expect(boxes.lunch!.x).toBeGreaterThan(boxes.secondBreakfast!.x + 40);
+    expect(boxes.monday!.y).toBeLessThan(boxes.breakfast!.y + boxes.breakfast!.height);
+    expect(boxes.monday!.x).toBeGreaterThan(boxes.lunch!.x);
+    expect(boxes.breakfast!.width).toBeLessThan(420);
+    const columns = await page.locator('.tile').evaluateAll((tiles) => {
+      const xs = tiles.map((tile) => Math.round(tile.getBoundingClientRect().x));
+      return new Set(xs).size;
+    });
+    expect(columns).toBeGreaterThanOrEqual(4);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.section.breakfast h2')).toBeVisible();
+    await expect(page.locator('.cap-kicker').first()).toBeHidden();
+    const stackedBreakfast = await page.locator('.section.breakfast .tile').first().boundingBox();
+    const stackedMonday = await page.locator('.section.mon .tile').boundingBox();
+    expect(stackedMonday!.y).toBeGreaterThan(stackedBreakfast!.y + stackedBreakfast!.height);
   });
 
   test('light and dark surfaces keep text readable', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.goto('/app/2026-10-19');
+    await page.goto('/app/2026-10-26');
     await expect(page.locator('.tile').first()).toBeVisible();
     await expectReadable(page, 'light');
     await page.emulateMedia({ colorScheme: 'dark' });

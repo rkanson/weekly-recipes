@@ -108,7 +108,8 @@ function appendTile(
   dishFiles: string[],
   caption: string,
   seen: Record<string, number>,
-  items: ListingItem[]
+  items: ListingItem[],
+  kicker?: string
 ): void {
   const idx = current.images.length;
   let slug = cardSlug(name);
@@ -147,6 +148,7 @@ function appendTile(
   });
   tile.appendChild(img);
   const cap = el('span', 'cap');
+  if (kicker) cap.appendChild(el('span', 'cap-kicker', kicker));
   cap.appendChild(el('span', 'cap-name', caption));
   if (isCookedItem(item, week)) cap.appendChild(el('span', 'cap-flag', 'Cooked'));
   tile.appendChild(cap);
@@ -163,6 +165,7 @@ export function renderWeek(
   const token = ++current.token;
   current.mode = 'week';
   current.week = week;
+  sectionsEl.classList.add('board');
   sectionsEl.replaceChildren();
   setStatus(statusEl, 'Loading recipes…');
   setUrl(weekPath(week) || '/app#' + encodeURIComponent(week), false);
@@ -201,7 +204,16 @@ export function renderWeek(
         sec.appendChild(el('h2', undefined, GROUPS[gi].title));
         const grid = el('div', 'grid');
         visible.forEach((entry) =>
-          appendTile(grid, week, entry.name, entry.dishFiles, prettyName(entry.name), seen, items)
+          appendTile(
+            grid,
+            week,
+            entry.name,
+            entry.dishFiles,
+            prettyName(entry.name),
+            seen,
+            items,
+            GROUPS[gi].title
+          )
         );
         sec.appendChild(grid);
         frag.appendChild(sec);
@@ -239,7 +251,7 @@ export function renderWeek(
       if (latest) return count;
       setStatus(
         statusEl,
-        'Could not load this week (' + err.message + '). Pull to refresh or tap ↻.',
+        'Could not load this week (' + err.message + '). Pull to refresh.',
         true
       );
       return 0;
@@ -254,6 +266,7 @@ export function renderUncooked(
   const token = ++current.token;
   current.mode = 'uncooked';
   current.week = null;
+  sectionsEl.classList.remove('board');
   sectionsEl.replaceChildren();
   setStatus(statusEl, 'Loading uncooked recipes…');
   setUrl(APP + UNCOOKED, false);
@@ -313,7 +326,7 @@ export function renderUncooked(
     if (pending > 0) setStatus(statusEl, count ? '' : 'Loading uncooked recipes…');
     else if (count) setStatus(statusEl, '');
     else if (failed === weeks.length) {
-      setStatus(statusEl, 'Could not load recipes. Pull to refresh or tap ↻.', true);
+      setStatus(statusEl, 'Could not load recipes. Pull to refresh.', true);
     } else if (hiddenCooked) setStatus(statusEl, 'Every recipe is marked cooked.');
     else setStatus(statusEl, 'No uncooked recipes.');
     afterPaint?.(count);

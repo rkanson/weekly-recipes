@@ -4,14 +4,15 @@ Static recipe card viewer served by nginx. Week folders and images are read from
 
 ### Recipe file names (per week folder)
 
-The grid has a section per **weekday** and a **Bonus** section. Breakfast, lunch, and dinner headings are not shown.
+The grid has a **Breakfast** section, a **Lunch** section, a section per **weekday**, and a **Bonus** section.
 
-- Weekday: `Mon - Turkey Tacos.png` or `Wednesday Stir Fry.png`
+- Breakfast and lunch for the week: `B1 - Berry Yogurt & Oat Bowls.png`, `L2 - Hummus Veggie Snack Plates.png`
+- Weekday dinner: `Mon - Turkey Tacos.png` or `Wednesday Stir Fry.png`
 - Bonus: `Bonus - Brownies.png`
 
 A meal-slot prefix is ignored when the rest of the name is a weekday or bonus (`D1 Wed - Stir Fry.png`, `3 Wed - Stir Fry.png`, `B1 Saturday Eggs.png` still land on that day or on Bonus). If the same dish is also saved under the plain weekday or bonus name, only that copy is shown.
 
-Names that are only a meal slot, such as `D1 Turkey Tacos.png` or `L2 Salad.png`, are not listed.
+A file that is only a breakfast or lunch slot (`B1 - Oat Bowls.png`, `L2 - Salad.png`) is listed under Breakfast or Lunch. A dinner file that is only a meal slot, such as `D1 Turkey Tacos.png`, is not listed — dinners are named by weekday.
 
 ### Cooked / hide
 
@@ -19,7 +20,7 @@ In the full-screen viewer, tap **✓** to mark the open recipe as cooked. Cooked
 
 Those marks are stored in one SQLite database for the household. Marking a recipe cooked or uncooked updates every phone: other phones that already have Recipes open pick it up within a few seconds. The first time a phone connects, the cooked marks already saved on that phone are added to the shared list. The browser keeps a local copy when the database is unreachable and catches up when it returns. **Show cooked** is a view preference stored with that same database.
 
-**Keep screen on** is in the header and at the top of an open recipe. Tap it while cooking so the phone does not sleep. It uses the screen wake lock when the browser allows it, and a silent looping video otherwise (including plain `http://` on the LAN, where the wake lock API is unavailable).
+**Keep screen on** is at the top of an open recipe. Tap it while cooking so the phone does not sleep. It uses the screen wake lock when the browser allows it, and a silent looping video otherwise (including plain `http://` on the LAN, where the wake lock API is unavailable). Pull down on the week list to refresh.
 
 **All uncooked** in the week menu lists every recipe that is not marked cooked, from every week. The newest week is first. Each card is labeled with its day. Marking one cooked removes it from that list. **Show cooked** includes the cooked cards there too.
 
