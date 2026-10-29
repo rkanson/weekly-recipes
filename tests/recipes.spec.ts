@@ -165,6 +165,47 @@ test.describe('Recipes viewer', () => {
     }
   });
 
+  test('recipe tile images use listing mtime as a cache-bust query', async ({ page }) => {
+    await page.goto('/app/2026-10-19');
+    const src = await page.locator('.section.mon .tile img').getAttribute('src');
+    expect(src).toMatch(/\?v=\d+$/);
+    expect(src).toContain(encodeURIComponent('Mon - Turkey Tacos.png'));
+  });
+
+  test('after a file is replaced, the next load picks up a new image version', async ({ page }) => {
+    const week = '2026-10-19 (Oct 19-25)';
+    const card = 'Mon - Turkey Tacos.png';
+    await page.goto('/app/2026-10-19');
+    const img = page.locator('.section.mon .tile img');
+    const before = await img.getAttribute('src');
+    expect(before).toMatch(/\?v=\d+$/);
+
+    await page.request.get(
+      '/test/touch-mtime?week=' + encodeURIComponent(week) + '&name=' + encodeURIComponent(card)
+    );
+    await page.reload();
+    await expect(page.locator('.section.mon .tile')).toBeVisible();
+    await expect
+      .poll(async () => img.getAttribute('src'))
+      .not.toBe(before);
+    const after = await img.getAttribute('src');
+    expect(after).toMatch(/\?v=\d+$/);
+  });
+
+  test('service worker caches recipe images by full URL including version', async ({ page }) => {
+    await page.goto('/app/2026-10-19');
+    await page.waitForFunction(() => navigator.serviceWorker?.controller != null);
+    await page.reload();
+    await expect(page.locator('.section.mon .tile img')).toBeVisible();
+    const src = await page.locator('.section.mon .tile img').getAttribute('src');
+    const cached = await page.evaluate(async (url) => {
+      const cache = await caches.open('recipes-images-v2');
+      const hit = await cache.match(url);
+      return !!hit;
+    }, src!);
+    expect(cached).toBe(true);
+  });
+
   test('light and dark surfaces keep text readable', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/app/2026-10-19');

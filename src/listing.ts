@@ -7,8 +7,18 @@ export function dirUrl(folder: string | null): URL {
   return folder ? new URL(encodeURIComponent(folder), BASE) : new URL('/?list=1', BASE);
 }
 
-export function fileUrl(folder: string, name: string): string {
-  return new URL(encodeURIComponent(folder) + '/' + encodeURIComponent(name), BASE).href;
+/** Stable cache-bust token from listing mtime (JSON autoindex). */
+export function imageVersionToken(mtime?: string): string | undefined {
+  if (!mtime) return undefined;
+  const t = Date.parse(mtime);
+  return Number.isNaN(t) ? undefined : String(t);
+}
+
+export function fileUrl(folder: string, name: string, mtime?: string): string {
+  const url = new URL(encodeURIComponent(folder) + '/' + encodeURIComponent(name), BASE);
+  const v = imageVersionToken(mtime);
+  if (v) url.searchParams.set('v', v);
+  return url.href;
 }
 
 async function fetchListing(url: URL): Promise<ListingItem[]> {

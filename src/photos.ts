@@ -26,6 +26,7 @@ export function cardDish(file: string): string {
 interface PhotoEntry {
   name: string;
   key: string;
+  mtime?: string;
 }
 
 const photos: { list: PhotoEntry[]; promise: Promise<void> | null } = { list: [], promise: null };
@@ -35,10 +36,14 @@ export function setPhotosChangeHandler(fn: (() => void) | null): void {
   onPhotosChange = fn;
 }
 
-function entriesFrom(items: { type: string; name: string }[]): PhotoEntry[] {
+function entriesFrom(items: { type: string; name: string; mtime?: string }[]): PhotoEntry[] {
   return items
     .filter((x) => x.type === 'file' && IMAGE_RE.test(x.name) && x.name.charAt(0) !== '.')
-    .map((x) => ({ name: x.name, key: normDish(x.name.replace(/\.[^.]+$/, '')) }));
+    .map((x) => ({
+      name: x.name,
+      key: normDish(x.name.replace(/\.[^.]+$/, '')),
+      mtime: x.mtime
+    }));
 }
 
 export function loadPhotos(hasDir: boolean): Promise<void> {
@@ -91,5 +96,5 @@ export function photoFor(file: string): string | null {
       bestRank = rank;
     }
   }
-  return best ? fileUrl(PHOTOS_DIR, best.name) : null;
+  return best ? fileUrl(PHOTOS_DIR, best.name, best.mtime) : null;
 }

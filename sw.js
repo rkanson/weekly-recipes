@@ -1,6 +1,6 @@
 /* App shell + recipe images (scope /). Bump CACHE when static assets change materially. */
-var CACHE = 'recipes-app-4';
-var IMAGE_CACHE = 'recipes-images-v1';
+var CACHE = 'recipes-app-5';
+var IMAGE_CACHE = 'recipes-images-v2';
 var SHELL = [
   '/app/index.html',
   '/app/app.js',
@@ -65,8 +65,13 @@ self.addEventListener('fetch', function (event) {
 
 function recipeImage(req) {
   return caches.open(IMAGE_CACHE).then(function (cache) {
+    var url = new URL(req.url);
     var refresh = fetch(req).then(function (res) {
-      if (res && res.ok) cache.put(req, res.clone());
+      if (res && res.ok) {
+        return evictSiblingImageVersions(cache, url).then(function () {
+          return cache.put(req, res.clone());
+        }).then(function () { return res; });
+      }
       return res;
     });
     return cache.match(req).then(function (hit) {
@@ -76,6 +81,20 @@ function recipeImage(req) {
       }
       return refresh;
     });
+  });
+}
+
+/** Drop cached copies of the same path with an older ?v= query (replaced file, same name). */
+function evictSiblingImageVersions(cache, url) {
+  var pathKey = url.origin + url.pathname;
+  return cache.keys().then(function (keys) {
+    return Promise.all(
+      keys.filter(function (key) {
+        if (key.url === url.href) return false;
+        var u = new URL(key.url);
+        return u.origin + u.pathname === pathKey;
+      }).map(function (key) { return cache.delete(key); })
+    );
   });
 }
 

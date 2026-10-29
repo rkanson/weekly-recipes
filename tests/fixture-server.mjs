@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,6 +38,17 @@ const server = http.createServer((req, res) => {
 
   if (path === '/?list=1' || (path === '/' && url.searchParams.get('list') === '1')) {
     return send(res, 200, JSON.stringify(jsonListing(recipesRoot)), 'application/json');
+  }
+
+  if (path === '/test/touch-mtime') {
+    const week = url.searchParams.get('week');
+    const name = url.searchParams.get('name');
+    if (!week || !name) return send(res, 400, 'week and name required');
+    const file = join(recipesRoot, week, name);
+    if (!existsSync(file)) return send(res, 404, 'missing');
+    const t = new Date(Date.now() + 86400000);
+    utimesSync(file, t, t);
+    return send(res, 200, JSON.stringify({ mtime: t.toISOString() }), 'application/json');
   }
 
   if (path === '/sw.js' || path === '/app/sw.js') {

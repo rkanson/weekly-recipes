@@ -96,13 +96,19 @@ function groupedFiles(names: string[]): DishTile[][] {
   return buckets.map((b) => dedupeNames(b).sort((x, y) => collator.compare(x.name, y.name)));
 }
 
+function mtimeFor(items: ListingItem[], name: string): string | undefined {
+  const hit = items.find((x) => x.type === 'file' && x.name === name);
+  return hit?.mtime;
+}
+
 function appendTile(
   grid: HTMLElement,
   week: string,
   name: string,
   dishFiles: string[],
   caption: string,
-  seen: Record<string, number>
+  seen: Record<string, number>,
+  items: ListingItem[]
 ): void {
   const idx = current.images.length;
   let slug = cardSlug(name);
@@ -112,7 +118,7 @@ function appendTile(
   seen[slug] = 1;
   const item = {
     name,
-    src: fileUrl(week, name),
+    src: fileUrl(week, name, mtimeFor(items, name)),
     caption,
     slug,
     slugAliases: cardSlugAliases(name),
@@ -195,7 +201,7 @@ export function renderWeek(
         sec.appendChild(el('h2', undefined, GROUPS[gi].title));
         const grid = el('div', 'grid');
         visible.forEach((entry) =>
-          appendTile(grid, week, entry.name, entry.dishFiles, prettyName(entry.name), seen)
+          appendTile(grid, week, entry.name, entry.dishFiles, prettyName(entry.name), seen, items)
         );
         sec.appendChild(grid);
         frag.appendChild(sec);
@@ -254,7 +260,7 @@ export function renderUncooked(
   saveResume({ week: '', view: 'uncooked', slug: null });
 
   const weeks = current.weeks.slice();
-  const loaded = new Map<string, string[]>();
+  const loaded = new Map<string, ListingItem[]>();
   let pending = weeks.length;
   let failed = 0;
 
@@ -264,8 +270,9 @@ export function renderUncooked(
     const frag = document.createDocumentFragment();
     let hiddenCooked = 0;
     weeks.forEach((week) => {
-      const names = loaded.get(week.name);
-      if (!names) return;
+      const items = loaded.get(week.name);
+      if (!items) return;
+      const names = imageNames(items);
       const seen: Record<string, number> = {};
       const cards: { name: string; dishFiles: string[]; caption: string }[] = [];
       groupedFiles(names).forEach((b, gi) => {
@@ -296,7 +303,7 @@ export function renderUncooked(
       sec.appendChild(el('h2', undefined, weekLabel(week)));
       const grid = el('div', 'grid');
       cards.forEach((card) =>
-        appendTile(grid, week.name, card.name, card.dishFiles, card.caption, seen)
+        appendTile(grid, week.name, card.name, card.dishFiles, card.caption, seen, items)
       );
       sec.appendChild(grid);
       frag.appendChild(sec);
@@ -332,7 +339,7 @@ export function renderUncooked(
     weeks.map((week) =>
       getListing(dirUrl(week.name), (items) => {
         if (token !== current.token) return;
-        loaded.set(week.name, imageNames(items));
+        loaded.set(week.name, items);
         paint();
       })
         .catch(() => {
