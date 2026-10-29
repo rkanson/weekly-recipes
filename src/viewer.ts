@@ -1,8 +1,10 @@
+import { APP, UNCOOKED } from './config';
 import { hideCookedCard, isCooked, toggleCooked } from './cooked';
 import { routeFromUrl, setUrl, weekPath } from './routing';
 import { saveResume } from './resume';
 import { current } from './state';
-import { openSlug } from './render';
+import { openInWeek, openSlug } from './render';
+import type { CardItem } from './types';
 
 let viewer!: HTMLElement;
 let stage!: HTMLElement;
@@ -111,23 +113,29 @@ function stagePoint(e: PointerEvent | WheelEvent): { x: number; y: number } {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
+function cardWeek(it: CardItem | undefined): string | null {
+  return it?.week || current.week;
+}
+
 function syncCookedButton(): void {
-  if (!current.week || !current.images.length) {
+  const it = current.images[idx];
+  const week = cardWeek(it);
+  if (!week || !current.images.length) {
     btnCooked.setAttribute('aria-pressed', 'false');
     btnCooked.classList.remove('on');
     return;
   }
-  const it = current.images[idx];
-  const cooked = it ? isCooked(current.week, it.name) : false;
+  const cooked = it ? isCooked(week, it.name) : false;
   btnCooked.setAttribute('aria-pressed', cooked ? 'true' : 'false');
   btnCooked.classList.toggle('on', cooked);
 }
 
 function onCookedClick(): void {
   const it = current.images[idx];
-  if (!it || !current.week) return;
-  const markingCooked = toggleCooked(current.week, it.name);
-  if (markingCooked && hideCookedCard(current.week, it.name)) {
+  const week = cardWeek(it);
+  if (!it || !week) return;
+  const markingCooked = toggleCooked(week, it.name);
+  if (markingCooked && hideCookedCard(week, it.name)) {
     if (!current.images.length) {
       closeViewer(false);
       return;
@@ -146,9 +154,11 @@ function show(i: number): void {
   vImg.alt = it.caption;
   vCap.textContent = it.caption;
   vCount.textContent = idx + 1 + ' / ' + current.images.length;
-  const wp = weekPath(current.week);
+  const week = cardWeek(it);
+  const wp = weekPath(week);
   if (!viewer.hidden && wp) setUrl(wp + '/' + it.slug, false);
-  if (current.week) saveResume({ week: current.week, slug: it.slug });
+  if (current.mode === 'uncooked') saveResume({ week: week || '', view: 'uncooked', slug: it.slug });
+  else if (week) saveResume({ week, slug: it.slug });
   btnPrev.disabled = idx === 0;
   btnNext.disabled = idx === current.images.length - 1;
   syncCookedButton();
@@ -162,8 +172,8 @@ function show(i: number): void {
 
 export function openViewer(i: number, push?: boolean): void {
   if (push !== false) {
-    const wp = weekPath(current.week);
     const it = current.images[Math.max(0, Math.min(current.images.length - 1, i))];
+    const wp = weekPath(cardWeek(it));
     try {
       history.pushState({ viewer: true }, '', wp && it ? wp + '/' + it.slug : window.location.href);
       pushed = true;
@@ -187,15 +197,20 @@ export function closeViewer(fromPop?: boolean): void {
   if (pushed && !fromPop) {
     pushed = false;
     history.back();
-  } else if (!fromPop) setUrl(weekPath(current.week), false);
+  } else if (!fromPop) setUrl(current.mode === 'uncooked' ? APP + UNCOOKED : weekPath(current.week), false);
   pushed = false;
-  if (current.week) saveResume({ week: current.week, slug: null });
+  if (current.mode === 'uncooked') saveResume({ week: '', view: 'uncooked', slug: null });
+  else if (current.week) saveResume({ week: current.week, slug: null });
 }
 
 function onPopState(): void {
   const r = routeFromUrl();
-  if (!r || !r.slug) closeViewer(true);
-  if (!r) return;
+  if (!r || r.uncooked || !r.slug) closeViewer(true);
+  if (!r || r.uncooked) return;
+  if (current.mode === 'uncooked') {
+    if (r.slug && viewer.hidden) openInWeek(r.week, r.slug, false);
+    return;
+  }
   if (r.week !== current.week) {
     onWeekRoute?.(r.week, r.slug);
   } else if (r.slug && viewer.hidden) {

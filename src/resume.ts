@@ -6,7 +6,9 @@ export function loadResume(): ResumeState | null {
     const raw = localStorage.getItem(RESUME_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw) as ResumeState;
-    if (!data || typeof data.week !== 'string' || !data.week) return null;
+    if (!data || typeof data.week !== 'string') return null;
+    if (data.view === 'uncooked') return data;
+    if (!data.week) return null;
     return data;
   } catch {
     return null;

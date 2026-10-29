@@ -24,15 +24,24 @@
 </head>
 <body>
 <header class="bar">
-  <h1 class="title">Recipes</h1>
-  <button id="week-prev" class="icon-btn week-step" type="button" aria-label="Previous week" title="Previous week" disabled>&#x2039;</button>
-  <label class="week-pick">
-    <span class="sr">Week</span>
-    <select id="week" aria-label="Week" disabled><option>Loading…</option></select>
-  </label>
-  <button id="week-next" class="icon-btn week-step" type="button" aria-label="Next week" title="Next week" disabled>&#x203a;</button>
-  <button id="show-cooked" class="icon-btn" type="button" aria-label="Show cooked recipes" aria-pressed="false" title="Show cooked">&#x2713;</button>
-  <button id="refresh" class="icon-btn" type="button" aria-label="Refresh" title="Refresh">&#x21bb;</button>
+  <div class="bar-row">
+    <img class="logo" src="/app/icon-192.png" alt="" width="36" height="36">
+    <h1 class="title">Recipes</h1>
+    <div class="bar-actions">
+      <button id="show-cooked" class="text-btn" type="button" aria-pressed="false" aria-label="Show recipes already marked cooked" title="Show recipes already marked cooked. Does not mark the week done.">
+        <span class="btn-label">Show cooked</span>
+      </button>
+      <button id="refresh" class="icon-btn" type="button" aria-label="Refresh" title="Refresh">&#x21bb;</button>
+    </div>
+  </div>
+  <div class="bar-row">
+    <button id="week-prev" class="icon-btn week-step" type="button" aria-label="Previous week" title="Previous week" disabled>&#x2039;</button>
+    <label class="week-pick">
+      <span class="sr">Week</span>
+      <select id="week" aria-label="Week" disabled><option>Loading…</option></select>
+    </label>
+    <button id="week-next" class="icon-btn week-step" type="button" aria-label="Next week" title="Next week" disabled>&#x203a;</button>
+  </div>
 </header>
 
 <main id="main">

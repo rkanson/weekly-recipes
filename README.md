@@ -4,21 +4,20 @@ Static recipe card viewer served by nginx. Week folders and images are read from
 
 ### Recipe file names (per week folder)
 
-Cards use **meal slots** when present:
+The grid has a section per **weekday** and a **Bonus** section. Breakfast, lunch, and dinner headings are not shown.
 
-- Dinners: `D1 …`, `D2 …` (e.g. `D1 Turkey Tacos.png`)
-- Breakfasts: `B1 …`, `B2 …`
-- Lunches: `L1 …`, `L2 …`
+- Weekday: `Mon - Turkey Tacos.png` or `Wednesday Stir Fry.png`
+- Bonus: `Bonus - Brownies.png`
 
-Legacy `3 Wed - …` dinner names still work; URLs use `d3` (old `/wed` links still open the card).
+A meal-slot prefix is ignored when the rest of the name is a weekday or bonus (`D1 Wed - Stir Fry.png`, `3 Wed - Stir Fry.png`, `B1 Saturday Eggs.png` still land on that day or on Bonus). If the same dish is also saved under the plain weekday or bonus name, only that copy is shown.
 
-**Weekday-only** cards (no meal slot) use the day name as the prefix, e.g. `Wed - Stir Fry.png` or `Wednesday Stir Fry.png`. They appear under that day’s heading.
-
-**Bonus** cards start with `Bonus`, e.g. `Bonus - Extra Brownies.png`.
+Names that are only a meal slot, such as `D1 Turkey Tacos.png` or `L2 Salad.png`, are not listed.
 
 ### Cooked / hide
 
-In the full-screen viewer, tap **✓** to mark the open recipe as cooked. Cooked cards are hidden from the week grid. Use the header **✓** toggle to show cooked cards again (dimmed, struck through); open one and tap **✓** to unmark.
+In the full-screen viewer, tap **✓** to mark the open recipe as cooked. Cooked cards leave the week grid. **Show cooked** in the header brings them back (struck through, with a Cooked label); it does not mark the week done. Tap it again (**Hide cooked**) to hide them. Open a card and tap **✓** to unmark it.
+
+**All uncooked** in the week menu lists every recipe that is not marked cooked, from every week. The newest week is first. Each card is labeled with its day. Marking one cooked removes it from that list. **Show cooked** includes the cooked cards there too.
 
 ## Run on a NAS (Docker)
 

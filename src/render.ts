@@ -1,9 +1,9 @@
-import { GROUPS, PHOTO_GROUPS, PREVIEW_RE, IMAGE_RE, collator } from './config';
+import { APP, GROUPS, PREVIEW_RE, IMAGE_RE, SLOT_PREFIX_RE, UNCOOKED, collator } from './config';
 import { cardSlug, cardSlugAliases, prettyName } from './cards';
 import { hideCookedCard, isCooked, setCookedChangeHandler } from './cooked';
 import { el } from './dom';
 import { dirUrl, fileUrl, getListing } from './listing';
-import { photoFor, setPhotosChangeHandler } from './photos';
+import { cardBaseName, photoFor, setPhotosChangeHandler } from './photos';
 import { setUrl, weekPath } from './routing';
 import { loadResume, saveResume } from './resume';
 import { current } from './state';
@@ -27,6 +27,92 @@ function urlHasCardSlug(slug: string): boolean {
   return window.location.pathname.replace(/\/+$/, '').endsWith('/' + slug);
 }
 
+/** One tile per dish inside a day or bonus section. Prefer the weekday/bonus filename over a meal-slot copy. */
+function dedupeNames(names: string[]): string[] {
+  const chosen = new Map<string, string>();
+  for (const name of names) {
+    const key = cardBaseName(name).toLowerCase();
+    const prev = chosen.get(key);
+    if (!prev || (SLOT_PREFIX_RE.test(prev) && !SLOT_PREFIX_RE.test(name))) chosen.set(key, name);
+  }
+  return [...chosen.values()];
+}
+
+function imageNames(items: ListingItem[]): string[] {
+  return items
+    .filter(
+      (x) =>
+        x.type === 'file' &&
+        IMAGE_RE.test(x.name) &&
+        x.name.charAt(0) !== '.' &&
+        !PREVIEW_RE.test(x.name)
+    )
+    .map((x) => x.name);
+}
+
+function groupedFiles(names: string[]): string[][] {
+  const buckets = GROUPS.map(() => [] as string[]);
+  names.forEach((n) => {
+    for (let i = 0; i < GROUPS.length; i++) {
+      if (GROUPS[i].test(n)) {
+        buckets[i].push(n);
+        break;
+      }
+    }
+  });
+  return buckets.map((b) => dedupeNames(b).sort((x, y) => collator.compare(x, y)));
+}
+
+function appendTile(
+  grid: HTMLElement,
+  week: string,
+  name: string,
+  caption: string,
+  seen: Record<string, number>
+): void {
+  const idx = current.images.length;
+  let slug = cardSlug(name);
+  const base = slug;
+  let k = 2;
+  while (seen[slug]) slug = base + '-' + k++;
+  seen[slug] = 1;
+  const item = {
+    name,
+    src: fileUrl(week, name),
+    caption,
+    slug,
+    slugAliases: cardSlugAliases(name),
+    week
+  };
+  current.images.push(item);
+  const tile = el('button', 'tile');
+  tile.type = 'button';
+  if (isCooked(week, name)) tile.classList.add('cooked');
+  const img = el('img');
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  img.alt = caption;
+  const photo = photoFor(name);
+  tile.classList.add(photo ? 'photo' : 'card');
+  img.src = photo || item.src;
+  img.addEventListener('error', () => {
+    if (tile.classList.contains('photo')) {
+      tile.classList.remove('photo');
+      tile.classList.add('card');
+      img.src = item.src;
+    } else {
+      tile.hidden = true;
+    }
+  });
+  tile.appendChild(img);
+  const cap = el('span', 'cap');
+  cap.appendChild(el('span', 'cap-name', caption));
+  if (isCooked(week, name)) cap.appendChild(el('span', 'cap-flag', 'Cooked'));
+  tile.appendChild(cap);
+  tile.addEventListener('click', () => openViewerFn(idx));
+  grid.appendChild(tile);
+}
+
 export function renderWeek(
   week: string,
   statusEl: HTMLElement,
@@ -34,6 +120,7 @@ export function renderWeek(
   afterPaint?: (count: number) => void
 ): Promise<number> {
   const token = ++current.token;
+  current.mode = 'week';
   current.week = week;
   sectionsEl.replaceChildren();
   setStatus(statusEl, 'Loading recipes…');
@@ -46,82 +133,37 @@ export function renderWeek(
   const paint = (items: ListingItem[]): number => {
     if (token !== current.token) return -1;
     latest = items;
-    const files = items
-        .filter(
-          (x) =>
-            x.type === 'file' &&
-            IMAGE_RE.test(x.name) &&
-            x.name.charAt(0) !== '.' &&
-            !PREVIEW_RE.test(x.name)
-        )
-        .map((x) => x.name);
-
-      const buckets = GROUPS.map(() => [] as string[]);
-      files.forEach((n) => {
-        for (let i = 0; i < GROUPS.length; i++) {
-          if (GROUPS[i].test(n)) {
-            buckets[i].push(n);
-            break;
-          }
-        }
-      });
-      buckets.forEach((b) => b.sort((x, y) => collator.compare(x, y)));
+    const sections = groupedFiles(imageNames(items));
 
       current.images = [];
       const seen: Record<string, number> = {};
       const frag = document.createDocumentFragment();
-      buckets.forEach((b, gi) => {
+      let hiddenCooked = 0;
+      sections.forEach((b, gi) => {
         if (!b.length) return;
+        const visible = b.filter((name) => {
+          if (!hideCookedCard(week, name)) return true;
+          hiddenCooked++;
+          return false;
+        });
+        if (!visible.length) return;
         const sec = el('section', 'section ' + GROUPS[gi].key);
         sec.appendChild(el('h2', undefined, GROUPS[gi].title));
         const grid = el('div', 'grid');
-        b.forEach((name) => {
-          if (hideCookedCard(week, name)) return;
-          const idx = current.images.length;
-          let slug = cardSlug(name);
-          const base = slug;
-          let k = 2;
-          while (seen[slug]) slug = base + '-' + k++;
-          seen[slug] = 1;
-          const aliases = cardSlugAliases(name);
-          const item = {
-            name,
-            src: fileUrl(week, name),
-            caption: prettyName(name),
-            slug,
-            slugAliases: aliases
-          };
-          current.images.push(item);
-          const tile = el('button', 'tile');
-          tile.type = 'button';
-          if (isCooked(week, name)) tile.classList.add('cooked');
-          const img = el('img');
-          img.loading = 'lazy';
-          img.decoding = 'async';
-          img.alt = item.caption;
-          const photo = (PHOTO_GROUPS[GROUPS[gi].key] ?? PHOTO_GROUPS.other) ? photoFor(name) : null;
-          tile.classList.add(photo ? 'photo' : 'card');
-          img.src = photo || item.src;
-          img.addEventListener('error', () => {
-            if (tile.classList.contains('photo')) {
-              tile.classList.remove('photo');
-              tile.classList.add('card');
-              img.src = item.src;
-            } else {
-              tile.hidden = true;
-            }
-          });
-          tile.appendChild(img);
-          tile.appendChild(el('span', 'cap', item.caption));
-          tile.addEventListener('click', () => openViewerFn(idx));
-          grid.appendChild(tile);
-        });
+        visible.forEach((name) => appendTile(grid, week, name, prettyName(name), seen));
         sec.appendChild(grid);
         frag.appendChild(sec);
       });
       sectionsEl.replaceChildren(frag);
       count = current.images.length;
-      setStatus(statusEl, count ? '' : 'No recipe cards in this week yet.');
+      setStatus(
+        statusEl,
+        count
+          ? ''
+          : hiddenCooked
+            ? 'All recipes this week are marked cooked.'
+            : 'No recipe cards in this week yet.'
+      );
       afterPaint?.(count);
       return count;
     };
@@ -152,6 +194,109 @@ export function renderWeek(
     });
 }
 
+export function renderUncooked(
+  statusEl: HTMLElement,
+  sectionsEl: HTMLElement,
+  afterPaint?: (count: number) => void
+): Promise<number> {
+  const token = ++current.token;
+  current.mode = 'uncooked';
+  current.week = null;
+  sectionsEl.replaceChildren();
+  setStatus(statusEl, 'Loading uncooked recipes…');
+  setUrl(APP + UNCOOKED, false);
+  saveResume({ week: '', view: 'uncooked', slug: null });
+
+  const weeks = current.weeks.slice();
+  const loaded = new Map<string, string[]>();
+  let pending = weeks.length;
+  let failed = 0;
+
+  const paint = (): number => {
+    if (token !== current.token) return -1;
+    current.images = [];
+    const frag = document.createDocumentFragment();
+    let hiddenCooked = 0;
+    weeks.forEach((week) => {
+      const names = loaded.get(week.name);
+      if (!names) return;
+      const seen: Record<string, number> = {};
+      const cards: { name: string; caption: string }[] = [];
+      groupedFiles(names).forEach((b, gi) => {
+        b.forEach((name) => {
+          if (hideCookedCard(week.name, name)) {
+            hiddenCooked++;
+            return;
+          }
+          const day = GROUPS[gi].title;
+          cards.push({ name, caption: day + ' · ' + prettyName(name) });
+        });
+      });
+      if (!cards.length) return;
+      const sec = el('section', 'section uncooked');
+      sec.appendChild(el('h2', undefined, weekLabel(week)));
+      const grid = el('div', 'grid');
+      cards.forEach((card) => appendTile(grid, week.name, card.name, card.caption, seen));
+      sec.appendChild(grid);
+      frag.appendChild(sec);
+    });
+    sectionsEl.replaceChildren(frag);
+    const count = current.images.length;
+    if (pending > 0) setStatus(statusEl, count ? '' : 'Loading uncooked recipes…');
+    else if (count) setStatus(statusEl, '');
+    else if (failed === weeks.length) {
+      setStatus(statusEl, 'Could not load recipes. Pull to refresh or tap ↻.', true);
+    } else if (hiddenCooked) setStatus(statusEl, 'Every recipe is marked cooked.');
+    else setStatus(statusEl, 'No uncooked recipes.');
+    afterPaint?.(count);
+    return count;
+  };
+
+  setPhotosChangeHandler(() => {
+    if (token !== current.token) return;
+    paint();
+  });
+  setCookedChangeHandler(() => {
+    if (token !== current.token) return;
+    paint();
+  });
+
+  if (!weeks.length) {
+    pending = 0;
+    paint();
+    return Promise.resolve(0);
+  }
+
+  return Promise.all(
+    weeks.map((week) =>
+      getListing(dirUrl(week.name), (items) => {
+        if (token !== current.token) return;
+        loaded.set(week.name, imageNames(items));
+        paint();
+      })
+        .catch(() => {
+          failed++;
+        })
+        .finally(() => {
+          pending--;
+          if (token === current.token) paint();
+        })
+    )
+  ).then(() => (token === current.token ? current.images.length : -1));
+}
+
+export function openInWeek(week: string, slug: string, push?: boolean): boolean {
+  for (let i = 0; i < current.images.length; i++) {
+    const it = current.images[i];
+    if (it.week !== week) continue;
+    if (it.slug === slug || it.slugAliases.indexOf(slug) >= 0) {
+      openViewerFn(i, push);
+      return true;
+    }
+  }
+  return false;
+}
+
 export function openSlug(slug: string, push?: boolean): boolean {
   for (let i = 0; i < current.images.length; i++) {
     const it = current.images[i];
@@ -178,14 +323,20 @@ export function populateWeeks(
 ): void {
   current.weeks = weeks;
   let activeRoute = route;
-  let wanted = activeRoute?.week ?? null;
+  let wanted = activeRoute?.uncooked ? null : (activeRoute?.week ?? null);
   const resume = loadResume();
-  if (!wanted && resume?.week && weeks.some((w) => w.name === resume.week)) {
+  if (!activeRoute && resume?.view === 'uncooked') {
+    activeRoute = { week: resume.week, slug: resume.slug ?? null, uncooked: true };
+  }
+  if (!wanted && !activeRoute?.uncooked && resume?.week && weeks.some((w) => w.name === resume.week)) {
     wanted = resume.week;
     if (!activeRoute && resume.slug) activeRoute = { week: resume.week, slug: resume.slug };
   }
 
   weekSel.replaceChildren();
+  const all = el('option', undefined, 'All uncooked');
+  all.value = UNCOOKED;
+  weekSel.appendChild(all);
   weeks.forEach((w) => {
     const o = el('option', undefined, weekLabel(w));
     o.value = w.name;
@@ -199,6 +350,18 @@ export function populateWeeks(
     weekSel.appendChild(el('option', undefined, 'No weeks yet'));
     sectionsEl.replaceChildren();
     setStatus(statusEl, 'No week folders found yet.');
+    return;
+  }
+  if (activeRoute?.uncooked) {
+    weekSel.value = UNCOOKED;
+    syncWeekNav(weekSel, weeks);
+    let opened = false;
+    const slug = activeRoute.slug;
+    const fromWeek = activeRoute.week;
+    const pushCard = !!slug && !urlHasCardSlug(slug);
+    renderUncooked(statusEl, sectionsEl, (count) => {
+      if (!opened && slug && fromWeek && count > 0) opened = openInWeek(fromWeek, slug, pushCard);
+    });
     return;
   }
   if (wanted && weeks.some((w) => w.name === wanted)) {

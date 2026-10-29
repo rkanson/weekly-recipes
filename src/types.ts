@@ -18,14 +18,18 @@ export interface CardItem {
   caption: string;
   slug: string;
   slugAliases: string[];
+  /** Week folder this card was loaded from. */
+  week: string;
 }
 
 export interface RouteTarget {
   week: string;
   slug: string | null;
+  uncooked?: boolean;
 }
 
 export interface ResumeState {
   week: string;
   slug?: string | null;
+  view?: 'uncooked';
 }

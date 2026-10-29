@@ -1,4 +1,4 @@
-import { APP, ISO_WEEK_RE, ROUTE_RE } from './config';
+import { APP, ISO_WEEK_RE, ROUTE_RE, UNCOOKED } from './config';
 import { current } from './state';
 import type { RouteTarget, WeekInfo } from './types';
 import { isoDate, mondayIsoForToday, weekDate } from './weeks';
@@ -45,6 +45,7 @@ export function routeFromUrl(): RouteTarget | null {
   let m = ROUTE_RE.exec(raw);
   let w: WeekInfo | null;
   if (m) {
+    if (m[1] === UNCOOKED) return { week: '', slug: null, uncooked: true };
     const iso = m[1] === 'today' ? mondayIsoForToday() : m[1];
     w = weekByIso(iso);
     return w ? { week: w.name, slug: m[2] || null } : null;
@@ -59,6 +60,7 @@ export function routeFromUrl(): RouteTarget | null {
   if ((w = weekByName(decoded))) return { week: w.name, slug: null };
   m = ROUTE_RE.exec(decoded);
   if (m) {
+    if (m[1] === UNCOOKED) return { week: '', slug: null, uncooked: true };
     const iso = m[1] === 'today' ? mondayIsoForToday() : m[1];
     w = weekByIso(iso);
     return w ? { week: w.name, slug: m[2] || null } : null;

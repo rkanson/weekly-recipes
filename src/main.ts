@@ -1,8 +1,9 @@
+import { UNCOOKED } from './config';
 import { loadShowCooked, saveShowCooked } from './cooked';
 import { $ } from './dom';
 import { dirUrl, getListing } from './listing';
 import { loadPhotos } from './photos';
-import { bindOpenViewer, populateWeeks, renderWeek, setStatus } from './render';
+import { bindOpenViewer, populateWeeks, renderUncooked, renderWeek, setStatus } from './render';
 import { routeFromUrl } from './routing';
 import { openViewer } from './viewer';
 import { parseWeeksFromListing } from './weeks';
@@ -62,13 +63,17 @@ function applyWeeksFromListing(
 }
 
 function start(keepSelection: boolean): void {
-  const keep = keepSelection && current.week ? current.week : null;
   const epoch = weekChoiceEpoch;
   document.body.classList.add('refreshing');
   setStatus(statusEl, 'Loading weeks…');
 
   const url = dirUrl(null);
-  const route: RouteTarget | null | 'from-url' = keep ? { week: keep, slug: null } : 'from-url';
+  const route: RouteTarget | null | 'from-url' =
+    keepSelection && current.mode === 'uncooked'
+      ? { week: '', slug: null, uncooked: true }
+      : keepSelection && current.week
+        ? { week: current.week, slug: null }
+        : 'from-url';
   getListing(url, (items) => {
     if (weekChoiceEpoch !== epoch) return;
     applyWeeksFromListing(items, route);
@@ -81,7 +86,8 @@ function start(keepSelection: boolean): void {
 
 weekSel.addEventListener('change', () => {
   noteWeekChoice();
-  renderWeek(weekSel.value, statusEl, sectionsEl);
+  if (weekSel.value === UNCOOKED) renderUncooked(statusEl, sectionsEl);
+  else renderWeek(weekSel.value, statusEl, sectionsEl);
   syncWeekNav(weekSel, current.weeks);
   window.scrollTo(0, 0);
 });
@@ -103,15 +109,23 @@ const showCookedBtn = $('show-cooked') as HTMLButtonElement;
 
 function syncShowCookedButton(): void {
   const on = loadShowCooked();
+  const short = on ? 'Hide cooked' : 'Show cooked';
+  const detail = on
+    ? 'Hide recipes already marked cooked. Does not change what is cooked.'
+    : 'Show recipes already marked cooked. Does not mark the week done.';
   showCookedBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  showCookedBtn.setAttribute('aria-label', detail);
+  showCookedBtn.title = detail;
   showCookedBtn.classList.toggle('on', on);
-  showCookedBtn.title = on ? 'Hide cooked recipes' : 'Show cooked recipes';
+  const label = showCookedBtn.querySelector('.btn-label');
+  if (label) label.textContent = short;
 }
 
 showCookedBtn.addEventListener('click', () => {
   saveShowCooked(!loadShowCooked());
   syncShowCookedButton();
-  if (current.week) renderWeek(current.week, statusEl, sectionsEl);
+  if (current.mode === 'uncooked') renderUncooked(statusEl, sectionsEl);
+  else if (current.week) renderWeek(current.week, statusEl, sectionsEl);
 });
 
 syncShowCookedButton();
