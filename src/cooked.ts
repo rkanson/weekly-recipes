@@ -50,19 +50,34 @@ export function isCooked(week: string, fileName: string): boolean {
   return !!loadStore().keys[cookedKey(week, fileName)];
 }
 
+function isAnyCooked(week: string, fileNames: string[]): boolean {
+  return fileNames.some((n) => isCooked(week, n));
+}
+
 export function isCookedItem(item: CardItem, week: string): boolean {
-  return isCooked(week, item.name);
+  const files = item.dishFiles?.length ? item.dishFiles : [item.name];
+  return isAnyCooked(week, files);
 }
 
 export function toggleCooked(week: string, fileName: string): boolean {
+  return toggleCookedFiles(week, [fileName]);
+}
+
+export function toggleCookedFiles(week: string, fileNames: string[]): boolean {
   const store = loadStore();
-  const k = cookedKey(week, fileName);
-  const next = !store.keys[k];
-  if (next) store.keys[k] = true;
-  else delete store.keys[k];
+  const markingCooked = !isAnyCooked(week, fileNames);
+  fileNames.forEach((fileName) => {
+    const k = cookedKey(week, fileName);
+    if (markingCooked) store.keys[k] = true;
+    else delete store.keys[k];
+  });
   saveStore(store);
   notifyChange();
-  return next;
+  return markingCooked;
+}
+
+export function hideCookedItem(week: string, item: CardItem): boolean {
+  return isCookedItem(item, week) && !loadShowCooked();
 }
 
 export function loadShowCooked(): boolean {

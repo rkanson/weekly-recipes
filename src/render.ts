@@ -1,6 +1,6 @@
 import { APP, GROUPS, PREVIEW_RE, IMAGE_RE, SLOT_PREFIX_RE, UNCOOKED, collator } from './config';
 import { cardSlug, cardSlugAliases, prettyName } from './cards';
-import { hideCookedCard, isCooked, setCookedChangeHandler } from './cooked';
+import { hideCookedItem, isCookedItem, setCookedChangeHandler } from './cooked';
 import { el } from './dom';
 import { dirUrl, fileUrl, getListing } from './listing';
 import { cardBaseName, photoFor, setPhotosChangeHandler } from './photos';
@@ -27,15 +27,48 @@ function urlHasCardSlug(slug: string): boolean {
   return window.location.pathname.replace(/\/+$/, '').endsWith('/' + slug);
 }
 
+interface DishTile {
+  name: string;
+  dishFiles: string[];
+}
+
+const duplicateCopyRank = (file: string) => (/\(\d+\)\.[^.]+$/i.test(file) ? 1 : 0);
+
+function pickCanonicalFile(names: string[]): string {
+  let pick = names[0];
+  for (const name of names) {
+    const prev = pick;
+    if (duplicateCopyRank(name) < duplicateCopyRank(prev)) pick = name;
+    else if (
+      duplicateCopyRank(name) === duplicateCopyRank(prev) &&
+      SLOT_PREFIX_RE.test(prev) &&
+      !SLOT_PREFIX_RE.test(name)
+    ) {
+      pick = name;
+    } else if (
+      duplicateCopyRank(name) === duplicateCopyRank(prev) &&
+      SLOT_PREFIX_RE.test(prev) === SLOT_PREFIX_RE.test(name) &&
+      collator.compare(name, prev) < 0
+    ) {
+      pick = name;
+    }
+  }
+  return pick;
+}
+
 /** One tile per dish inside a day or bonus section. Prefer the weekday/bonus filename over a meal-slot copy. */
-function dedupeNames(names: string[]): string[] {
-  const chosen = new Map<string, string>();
+function dedupeNames(names: string[]): DishTile[] {
+  const groups = new Map<string, string[]>();
   for (const name of names) {
     const key = cardBaseName(name).toLowerCase();
-    const prev = chosen.get(key);
-    if (!prev || (SLOT_PREFIX_RE.test(prev) && !SLOT_PREFIX_RE.test(name))) chosen.set(key, name);
+    const list = groups.get(key);
+    if (list) list.push(name);
+    else groups.set(key, [name]);
   }
-  return [...chosen.values()];
+  return [...groups.values()].map((dishFiles) => ({
+    name: pickCanonicalFile(dishFiles),
+    dishFiles
+  }));
 }
 
 function imageNames(items: ListingItem[]): string[] {
@@ -50,7 +83,7 @@ function imageNames(items: ListingItem[]): string[] {
     .map((x) => x.name);
 }
 
-function groupedFiles(names: string[]): string[][] {
+function groupedFiles(names: string[]): DishTile[][] {
   const buckets = GROUPS.map(() => [] as string[]);
   names.forEach((n) => {
     for (let i = 0; i < GROUPS.length; i++) {
@@ -60,13 +93,14 @@ function groupedFiles(names: string[]): string[][] {
       }
     }
   });
-  return buckets.map((b) => dedupeNames(b).sort((x, y) => collator.compare(x, y)));
+  return buckets.map((b) => dedupeNames(b).sort((x, y) => collator.compare(x.name, y.name)));
 }
 
 function appendTile(
   grid: HTMLElement,
   week: string,
   name: string,
+  dishFiles: string[],
   caption: string,
   seen: Record<string, number>
 ): void {
@@ -82,12 +116,13 @@ function appendTile(
     caption,
     slug,
     slugAliases: cardSlugAliases(name),
-    week
+    week,
+    dishFiles
   };
   current.images.push(item);
   const tile = el('button', 'tile');
   tile.type = 'button';
-  if (isCooked(week, name)) tile.classList.add('cooked');
+  if (isCookedItem(item, week)) tile.classList.add('cooked');
   const img = el('img');
   img.loading = 'lazy';
   img.decoding = 'async';
@@ -107,7 +142,7 @@ function appendTile(
   tile.appendChild(img);
   const cap = el('span', 'cap');
   cap.appendChild(el('span', 'cap-name', caption));
-  if (isCooked(week, name)) cap.appendChild(el('span', 'cap-flag', 'Cooked'));
+  if (isCookedItem(item, week)) cap.appendChild(el('span', 'cap-flag', 'Cooked'));
   tile.appendChild(cap);
   tile.addEventListener('click', () => openViewerFn(idx));
   grid.appendChild(tile);
@@ -141,8 +176,17 @@ export function renderWeek(
       let hiddenCooked = 0;
       sections.forEach((b, gi) => {
         if (!b.length) return;
-        const visible = b.filter((name) => {
-          if (!hideCookedCard(week, name)) return true;
+        const visible = b.filter((entry) => {
+          const probe = {
+            name: entry.name,
+            src: '',
+            caption: '',
+            slug: '',
+            slugAliases: [],
+            week,
+            dishFiles: entry.dishFiles
+          };
+          if (!hideCookedItem(week, probe)) return true;
           hiddenCooked++;
           return false;
         });
@@ -150,7 +194,9 @@ export function renderWeek(
         const sec = el('section', 'section ' + GROUPS[gi].key);
         sec.appendChild(el('h2', undefined, GROUPS[gi].title));
         const grid = el('div', 'grid');
-        visible.forEach((name) => appendTile(grid, week, name, prettyName(name), seen));
+        visible.forEach((entry) =>
+          appendTile(grid, week, entry.name, entry.dishFiles, prettyName(entry.name), seen)
+        );
         sec.appendChild(grid);
         frag.appendChild(sec);
       });
@@ -221,22 +267,37 @@ export function renderUncooked(
       const names = loaded.get(week.name);
       if (!names) return;
       const seen: Record<string, number> = {};
-      const cards: { name: string; caption: string }[] = [];
+      const cards: { name: string; dishFiles: string[]; caption: string }[] = [];
       groupedFiles(names).forEach((b, gi) => {
-        b.forEach((name) => {
-          if (hideCookedCard(week.name, name)) {
+        b.forEach((entry) => {
+          const probe = {
+            name: entry.name,
+            src: '',
+            caption: '',
+            slug: '',
+            slugAliases: [],
+            week: week.name,
+            dishFiles: entry.dishFiles
+          };
+          if (hideCookedItem(week.name, probe)) {
             hiddenCooked++;
             return;
           }
           const day = GROUPS[gi].title;
-          cards.push({ name, caption: day + ' · ' + prettyName(name) });
+          cards.push({
+            name: entry.name,
+            dishFiles: entry.dishFiles,
+            caption: day + ' · ' + prettyName(entry.name)
+          });
         });
       });
       if (!cards.length) return;
       const sec = el('section', 'section uncooked');
       sec.appendChild(el('h2', undefined, weekLabel(week)));
       const grid = el('div', 'grid');
-      cards.forEach((card) => appendTile(grid, week.name, card.name, card.caption, seen));
+      cards.forEach((card) =>
+        appendTile(grid, week.name, card.name, card.dishFiles, card.caption, seen)
+      );
       sec.appendChild(grid);
       frag.appendChild(sec);
     });

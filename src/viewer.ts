@@ -1,5 +1,5 @@
 import { APP, UNCOOKED } from './config';
-import { hideCookedCard, isCooked, toggleCooked } from './cooked';
+import { isCookedItem, toggleCookedFiles } from './cooked';
 import { routeFromUrl, setUrl, weekPath } from './routing';
 import { saveResume } from './resume';
 import { current } from './state';
@@ -125,7 +125,7 @@ function syncCookedButton(): void {
     btnCooked.classList.remove('on');
     return;
   }
-  const cooked = it ? isCooked(week, it.name) : false;
+  const cooked = it ? isCookedItem(it, week) : false;
   btnCooked.setAttribute('aria-pressed', cooked ? 'true' : 'false');
   btnCooked.classList.toggle('on', cooked);
 }
@@ -134,13 +134,12 @@ function onCookedClick(): void {
   const it = current.images[idx];
   const week = cardWeek(it);
   if (!it || !week) return;
-  const markingCooked = toggleCooked(week, it.name);
-  if (markingCooked && hideCookedCard(week, it.name)) {
-    if (!current.images.length) {
-      closeViewer(false);
-      return;
-    }
-    show(Math.min(idx, current.images.length - 1));
+  const markingCooked = toggleCookedFiles(week, it.dishFiles?.length ? it.dishFiles : [it.name]);
+  if (markingCooked) {
+    btnCooked.classList.add('on');
+    btnCooked.setAttribute('aria-pressed', 'true');
+    closeViewer(false);
+    return;
   }
   syncCookedButton();
 }
@@ -153,6 +152,7 @@ function show(i: number): void {
   vImg.src = it.src;
   vImg.alt = it.caption;
   vCap.textContent = it.caption;
+  viewer.setAttribute('aria-label', it.caption);
   vCount.textContent = idx + 1 + ' / ' + current.images.length;
   const week = cardWeek(it);
   const wp = weekPath(week);
@@ -191,6 +191,7 @@ export function closeViewer(fromPop?: boolean): void {
   if (viewer.hidden) return;
   viewer.hidden = true;
   document.body.style.overflow = '';
+  viewer.setAttribute('aria-label', 'Recipe card');
   vImg.removeAttribute('src');
   pointers.clear();
   gesture = null;

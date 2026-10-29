@@ -95,7 +95,7 @@ test.describe('Recipes viewer', () => {
     await page.goto('/app/2026-10-19/mon');
     await expect(page.locator('#show-cooked')).toHaveText('Show cooked');
     await page.locator('#viewer-cooked').click();
-    await page.keyboard.press('Escape');
+    await expect(page.locator('#viewer')).toBeHidden();
     await expect(page.locator('.section.mon .tile')).toHaveCount(0);
     await expect(page.locator('.tile')).toHaveCount(3);
     await page.locator('#show-cooked').click();
@@ -133,6 +133,17 @@ test.describe('Recipes viewer', () => {
     await page.locator('#week').selectOption('2026-10-26 (Oct 26-Nov 1)');
     await expect(page.locator('#week-next')).toBeDisabled();
     await expect(page.locator('.tile', { hasText: 'Later Week' })).toHaveCount(1);
+  });
+
+  test('duplicate copy filenames merge into one photo tile', async ({ page }) => {
+    await page.goto('/app/2026-10-26');
+    await expect(page.locator('.section.mon .tile .cap-name', { hasText: 'Chicken Fajita Bowls' })).toHaveCount(1);
+    await expect(
+      page.locator('.section.mon .tile.photo .cap-name', { hasText: 'Chicken Fajita Bowls' })
+    ).toHaveCount(1);
+    await page.locator('.section.mon .tile.photo', { hasText: 'Chicken Fajita Bowls' }).click();
+    await expect(page.locator('#viewer')).not.toBeHidden();
+    await expect(page.locator('#viewer-img')).toHaveAttribute('src', /Mon%20-%20Chicken%20Fajita%20Bowls\.png/);
   });
 
   test('header is two rows and controls fit on a phone', async ({ page }) => {

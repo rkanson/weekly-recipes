@@ -118,6 +118,8 @@ body {
   text-transform: uppercase; vertical-align: 2px;
 }
 .cooked-btn.on { background: var(--accent); color: var(--on-accent); }
+.cooked-btn:active { transform: scale(0.92); background: var(--accent); color: var(--on-accent); }
+.cooked-btn.on:active { filter: brightness(0.92); }
 .icon-btn:focus-visible, .text-btn:focus-visible, .tile:focus-visible, .nav-btn:focus-visible, .wake-btn:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
@@ -182,7 +184,8 @@ main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 1
   padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
   background: linear-gradient(rgba(0, 0, 0, .7), rgba(0, 0, 0, 0));
 }
-.viewer-caption { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-caption { display: none; }
+.viewer-count { margin-right: auto; }
 .viewer-count { color: #ddd; font-size: .9rem; }
 .icon-btn.light { background: rgba(255, 255, 255, .2); color: #fff; }
 .stage { position: absolute; inset: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }

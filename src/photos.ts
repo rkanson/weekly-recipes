@@ -15,6 +15,7 @@ export function cardBaseName(file: string): string {
     .replace(BONUS_PREFIX_RE, '')
     .replace(WEEKDAY_CAPTION_RE, '')
     .replace(LABEL_PREFIX_RE, '')
+    .replace(/\s*\(\d+\)\s*$/, '')
     .trim();
 }
 

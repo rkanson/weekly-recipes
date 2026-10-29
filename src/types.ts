@@ -20,6 +20,8 @@ export interface CardItem {
   slugAliases: string[];
   /** Week folder this card was loaded from. */
   week: string;
+  /** Filenames merged into this tile (same dish in one section). */
+  dishFiles: string[];
 }
 
 export interface RouteTarget {
