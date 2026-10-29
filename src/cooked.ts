@@ -37,6 +37,23 @@ function saveStore(store: CookedStore): void {
 }
 
 let onChange: (() => void) | null = null;
+const listeners = new Set<() => void>();
+let revision = 0;
+
+export interface PersistSink {
+  cooked: (week: string, files: string[], cooked: boolean) => void;
+  showCooked: (show: boolean) => void;
+}
+
+let sink: PersistSink | null = null;
+
+export function setPersistSink(next: PersistSink | null): void {
+  sink = next;
+}
+
+export function cookedRevision(): number {
+  return revision;
+}
 
 export function setCookedChangeHandler(fn: (() => void) | null): void {
   onChange = fn;
@@ -44,6 +61,11 @@ export function setCookedChangeHandler(fn: (() => void) | null): void {
 
 function notifyChange(): void {
   onChange?.();
+  listeners.forEach((fn) => fn());
+}
+
+export function onCookedChange(fn: () => void): void {
+  listeners.add(fn);
 }
 
 export function isCooked(week: string, fileName: string): boolean {
@@ -63,15 +85,42 @@ export function toggleCooked(week: string, fileName: string): boolean {
   return toggleCookedFiles(week, [fileName]);
 }
 
+export function exportCooked(): { week: string; file: string }[] {
+  return Object.keys(loadStore().keys).map((key) => {
+    const split = key.indexOf('\0');
+    return { week: key.slice(0, split), file: key.slice(split + 1) };
+  });
+}
+
+export function importCooked(rows: { week: string; file: string }[]): void {
+  const keys: Record<string, true> = {};
+  rows.forEach((row) => {
+    if (row && row.week && row.file) keys[cookedKey(row.week, row.file)] = true;
+  });
+  saveStore({ keys });
+  notifyChange();
+}
+
+export function importShowCooked(show: boolean): void {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ showCooked: show }));
+  } catch {
+    /* ignore */
+  }
+  notifyChange();
+}
+
 export function toggleCookedFiles(week: string, fileNames: string[]): boolean {
   const store = loadStore();
   const markingCooked = !isAnyCooked(week, fileNames);
+  revision++;
   fileNames.forEach((fileName) => {
     const k = cookedKey(week, fileName);
     if (markingCooked) store.keys[k] = true;
     else delete store.keys[k];
   });
   saveStore(store);
+  sink?.cooked(week, fileNames, markingCooked);
   notifyChange();
   return markingCooked;
 }
@@ -92,12 +141,9 @@ export function loadShowCooked(): boolean {
 }
 
 export function saveShowCooked(show: boolean): void {
-  try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ showCooked: show }));
-  } catch {
-    /* ignore */
-  }
-  notifyChange();
+  revision++;
+  importShowCooked(show);
+  sink?.showCooked(show);
 }
 
 /** Hide cooked cards unless the user turned on “show cooked”. */

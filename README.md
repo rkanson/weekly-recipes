@@ -17,18 +17,33 @@ Names that are only a meal slot, such as `D1 Turkey Tacos.png` or `L2 Salad.png`
 
 In the full-screen viewer, tap **✓** to mark the open recipe as cooked. Cooked cards leave the week grid. **Show cooked** in the header brings them back (struck through, with a Cooked label); it does not mark the week done. Tap it again (**Hide cooked**) to hide them. Open a card and tap **✓** to unmark it.
 
+Those marks are stored in one SQLite database for the household. Marking a recipe cooked or uncooked updates every phone: other phones that already have Recipes open pick it up within a few seconds. The first time a phone connects, the cooked marks already saved on that phone are added to the shared list. The browser keeps a local copy when the database is unreachable and catches up when it returns. **Show cooked** is a view preference stored with that same database.
+
+**Keep screen on** is in the header and at the top of an open recipe. Tap it while cooking so the phone does not sleep. It uses the screen wake lock when the browser allows it, and a silent looping video otherwise (including plain `http://` on the LAN, where the wake lock API is unavailable).
+
 **All uncooked** in the week menu lists every recipe that is not marked cooked, from every week. The newest week is first. Each card is labeled with its day. Marking one cooked removes it from that list. **Show cooked** includes the cooked cards there too.
 
 ## Run on a NAS (Docker)
 
 1. Publish a release (tag `v*`, e.g. `v1.0.0`) or use `ghcr.io/rkanson/recipes-viewer:latest` after the first release build.
 2. Leave the GHCR package **private** (default). Log the NAS into `ghcr.io` once (see below).
-3. Use the included [`docker-compose.yml`](docker-compose.yml). The only required mount is your recipe tree:
+3. Use the included [`docker-compose.yml`](docker-compose.yml). The recipe tree is a read-only mount, and cooked state lives on a named volume:
 
    ```yaml
+   services:
+     recipes-viewer:
+       image: ghcr.io/rkanson/recipes-viewer:latest
+       volumes:
+         - /path/to/Recipes:/recipes:ro
+     recipes-db:
+       image: ghcr.io/rkanson/recipes-viewer:db
+       volumes:
+         - recipes-db:/data
    volumes:
-     - /path/to/Recipes:/recipes:ro
+     recipes-db:
    ```
+
+   Keep the database service named `recipes-db`. The viewer proxies `/api/` to that name. Pin both images from the same release (`latest` and `db`, or `v1.2.3` and `db-1.2.3`).
 
    Do **not** mount over `/usr/share/nginx/html`; the SPA lives in the image under `/usr/share/nginx/html/app/`.
 
@@ -60,7 +75,7 @@ volumes:
   - /path/to/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 ```
 
-Start from [`docker/nginx.conf`](docker/nginx.conf) (recipe root is `/recipes`, not `/usr/share/nginx/html`). Serve `sw.js` at `/sw.js` (site scope) as well as under `/app/` if you use a custom config, so offline recipe images work.
+Start from [`docker/nginx.conf`](docker/nginx.conf) (recipe root is `/recipes`, not `/usr/share/nginx/html`). Serve `sw.js` at `/sw.js` (site scope) as well as under `/app/` if you use a custom config, so offline recipe images work. Keep the `/api/` proxy to `recipes-db:8081` or cooked marks stay on each phone.
 
 ## Development
 
@@ -70,7 +85,7 @@ Source lives in `src/` (TypeScript, ES modules). The bundled `app.js` is generat
 npm ci
 npm run build    # writes app.js
 npm run typecheck
-npm test         # Playwright against tests/fixtures
+npm test         # SQLite API tests, then Playwright against tests/fixtures
 ```
 
 The Docker image runs `npm run build` in a multi-stage build. After editing the app, cut a new release tag to rebuild and publish.

@@ -1,5 +1,5 @@
 import { APP, UNCOOKED } from './config';
-import { isCookedItem, toggleCookedFiles } from './cooked';
+import { isCookedItem, onCookedChange, toggleCookedFiles } from './cooked';
 import { routeFromUrl, setUrl, weekPath } from './routing';
 import { saveResume } from './resume';
 import { current } from './state';
@@ -73,6 +73,9 @@ export function initViewer(refs: {
     if (!viewer.hidden) resetZoom(false);
   });
   window.addEventListener('popstate', onPopState);
+  onCookedChange(() => {
+    if (!viewer.hidden) syncCookedButton();
+  });
 }
 
 function applyTransform(animate: boolean): void {

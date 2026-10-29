@@ -1,0 +1,102 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const MAX_NAME = 300;
+const MAX_ROWS = 5000;
+
+export function openDb(path) {
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec('PRAGMA synchronous = NORMAL');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cooked (
+      week TEXT NOT NULL,
+      file TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (week, file)
+    );
+    CREATE TABLE IF NOT EXISTS pref (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+  return db;
+}
+
+function validName(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_NAME && !/[\u0000/\\]/.test(value);
+}
+
+function assertCookedRow(row) {
+  if (!row || !validName(row.week) || !validName(row.file)) {
+    throw new Error('week and file are required');
+  }
+}
+
+function now() {
+  return new Date().toISOString();
+}
+
+export function readState(db) {
+  const cooked = db.prepare('SELECT week, file FROM cooked ORDER BY week, file').all();
+  const show = db.prepare('SELECT value FROM pref WHERE key = ?').get('showCooked');
+  return {
+    cooked,
+    showCooked: show ? show.value === '1' : null
+  };
+}
+
+export function setCooked(db, week, files, cooked) {
+  if (!validName(week)) throw new Error('week is required');
+  if (!Array.isArray(files) || files.length === 0 || files.length > 50) throw new Error('files are required');
+  if (typeof cooked !== 'boolean') throw new Error('cooked must be a boolean');
+  files.forEach((file) => {
+    if (!validName(file)) throw new Error('file is required');
+  });
+  const insert = db.prepare(
+    'INSERT INTO cooked (week, file, updated_at) VALUES (?, ?, ?) ON CONFLICT(week, file) DO UPDATE SET updated_at = excluded.updated_at'
+  );
+  const remove = db.prepare('DELETE FROM cooked WHERE week = ? AND file = ?');
+  const stamp = now();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const file of files) {
+      if (cooked) insert.run(week, file, stamp);
+      else remove.run(week, file);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export function setShowCooked(db, showCooked) {
+  if (typeof showCooked !== 'boolean') throw new Error('showCooked must be a boolean');
+  db.prepare(
+    'INSERT INTO pref (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run('showCooked', showCooked ? '1' : '0');
+}
+
+/** Insert cooked rows from any phone. Never deletes; uncooking is a separate write. */
+export function unionCooked(db, payload) {
+  const rows = Array.isArray(payload?.cooked) ? payload.cooked : [];
+  if (rows.length > MAX_ROWS) throw new Error('too many cooked rows');
+  rows.forEach(assertCookedRow);
+  const insert = db.prepare(
+    'INSERT INTO cooked (week, file, updated_at) VALUES (?, ?, ?) ON CONFLICT(week, file) DO NOTHING'
+  );
+  const stamp = now();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const row of rows) insert.run(row.week, row.file, stamp);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return readState(db);
+}

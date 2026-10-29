@@ -4,6 +4,8 @@ services:
     image: ghcr.io/rkanson/recipes-viewer:latest
     container_name: recipes-viewer
     restart: unless-stopped
+    depends_on:
+      - recipes-db
     read_only: true
     tmpfs:
       - /tmp
@@ -28,6 +30,30 @@ services:
       - dockflare.hostname=recipes.example.com
       - dockflare.service=http://192.0.2.10:8095
 
+  # Cooked marks and the show-cooked preference. Keep this service name:
+  # the viewer image proxies /api/ to http://recipes-db:8081.
+  recipes-db:
+    image: ghcr.io/rkanson/recipes-viewer:db
+    container_name: recipes-db
+    restart: unless-stopped
+    read_only: true
+    environment:
+      DATA_PATH: /data/recipes.sqlite
+      PORT: "8081"
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - recipes-db:/data
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+
 networks:
   cloudflare-net:
     external: true
+
+volumes:
+  recipes-db:

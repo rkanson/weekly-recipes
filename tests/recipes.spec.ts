@@ -146,22 +146,141 @@ test.describe('Recipes viewer', () => {
     await expect(page.locator('#viewer-img')).toHaveAttribute('src', /Mon%20-%20Chicken%20Fajita%20Bowls\.png/);
   });
 
-  test('header is two rows and controls fit on a phone', async ({ page }) => {
+  test('header controls fit on a phone and keep screen on is visible', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto('/app/2026-10-19');
     await expect(page.locator('.logo')).toBeVisible();
     const title = await page.locator('.title').boundingBox();
     const week = await page.locator('#week').boundingBox();
+    const wake = await page.locator('#wake').boundingBox();
     expect(title).not.toBeNull();
     expect(week).not.toBeNull();
+    expect(wake).not.toBeNull();
     expect(week!.y).toBeGreaterThan(title!.y + title!.height - 4);
+    expect(wake!.y).toBeGreaterThan(week!.y + week!.height - 4);
+    await expect(page.locator('#wake')).toHaveText('Keep screen on');
     const overflow = await page.locator('.bar').evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
-    for (const sel of ['#week-prev', '#week', '#week-next', '#show-cooked', '#refresh', '.logo']) {
+    for (const sel of ['#week-prev', '#week', '#week-next', '#show-cooked', '#refresh', '.logo', '#wake']) {
       const box = await page.locator(sel).boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(-1);
       expect(box!.x + box!.width).toBeLessThanOrEqual(321);
+    }
+  });
+
+  test('keep screen on stays in the recipe toolbar on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/app/2026-10-19/mon');
+    const wake = page.locator('#viewer-wake');
+    await expect(wake).toBeVisible();
+    await expect(wake).toHaveText('Keep screen on');
+    const box = await wake.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeLessThan(160);
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    await wake.click();
+    await expect(wake).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#wake')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('cooked marks from the persistence api hide the card', async ({ page }) => {
+    await page.route('**/api/state', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          cooked: [{ week: '2026-10-19 (Oct 19-25)', file: 'Mon - Turkey Tacos.png' }],
+          showCooked: false,
+          seeded: true
+        })
+      })
+    );
+    await page.goto('/app/2026-10-19');
+    await expect(page.locator('.section.mon .tile')).toHaveCount(0);
+    await expect(page.locator('.tile')).toHaveCount(3);
+  });
+
+  test('marking cooked writes the persistence api', async ({ page }) => {
+    await page.route('**/api/state', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ cooked: [], showCooked: false, seeded: true })
+      })
+    );
+    await page.route('**/api/cooked', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ cooked: [], showCooked: false, seeded: true })
+      })
+    );
+    await page.goto('/app/2026-10-19/mon');
+    const put = page.waitForRequest((req) => req.method() === 'PUT' && req.url().includes('/api/cooked'));
+    await page.locator('#viewer-cooked').click();
+    const body = (await put).postDataJSON() as { week: string; files: string[]; cooked: boolean };
+    expect(body.week).toBe('2026-10-19 (Oct 19-25)');
+    expect(body.cooked).toBe(true);
+    expect(body.files).toContain('Mon - Turkey Tacos.png');
+  });
+
+  test('marking cooked on one phone updates the other', async ({ browser }) => {
+    const cooked: { week: string; file: string }[] = [];
+    let showCooked = false;
+    const payload = () => JSON.stringify({ cooked, showCooked });
+    const handle = async (route: import('@playwright/test').Route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (req.method() === 'GET' && path === '/api/state') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: payload() });
+        return;
+      }
+      if (req.method() === 'POST' && path === '/api/cooked/union') {
+        const body = req.postDataJSON() as { cooked?: { week: string; file: string }[] };
+        for (const row of body.cooked || []) {
+          if (!cooked.some((item) => item.week === row.week && item.file === row.file)) cooked.push(row);
+        }
+        await route.fulfill({ status: 200, contentType: 'application/json', body: payload() });
+        return;
+      }
+      if (req.method() === 'PUT' && path === '/api/cooked') {
+        const body = req.postDataJSON() as { week: string; files?: string[]; cooked?: boolean };
+        for (const file of body.files || []) {
+          const at = cooked.findIndex((item) => item.week === body.week && item.file === file);
+          if (body.cooked && at < 0) cooked.push({ week: body.week, file });
+          if (!body.cooked && at >= 0) cooked.splice(at, 1);
+        }
+        await route.fulfill({ status: 200, contentType: 'application/json', body: payload() });
+        return;
+      }
+      if (req.method() === 'PUT' && path === '/api/prefs') {
+        showCooked = !!(req.postDataJSON() as { showCooked?: boolean }).showCooked;
+        await route.fulfill({ status: 200, contentType: 'application/json', body: payload() });
+        return;
+      }
+      await route.fallback();
+    };
+
+    const contextA = await browser.newContext();
+    const contextB = await browser.newContext();
+    const pageA = await contextA.newPage();
+    const pageB = await contextB.newPage();
+    await pageA.route('**/api/**', handle);
+    await pageB.route('**/api/**', handle);
+    try {
+      await pageA.goto('/app/2026-10-19');
+      await pageB.goto('/app/2026-10-19');
+      await expect(pageA.locator('.section.mon .tile')).toHaveCount(1);
+      await expect(pageB.locator('.section.mon .tile')).toHaveCount(1);
+      await pageA.locator('.section.mon .tile').click();
+      await pageA.locator('#viewer-cooked').click();
+      await expect(pageA.locator('.section.mon .tile')).toHaveCount(0);
+      await expect(pageB.locator('.section.mon .tile')).toHaveCount(0, { timeout: 10000 });
+    } finally {
+      await contextA.close();
+      await contextB.close();
     }
   });
 

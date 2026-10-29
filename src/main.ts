@@ -10,6 +10,7 @@ import { parseWeeksFromListing } from './weeks';
 import { bindWeekNav } from './week-nav';
 import { initViewer } from './viewer';
 import { bindPullToRefresh } from './ptr';
+import { initStoreSync } from './store-sync';
 import { bindWakeLock } from './wake';
 import { current } from './state';
 import { syncWeekNav } from './week-nav';
@@ -103,7 +104,7 @@ bindWeekNav(weekPrev, weekNext, (name) => {
 $('refresh').addEventListener('click', () => start(true));
 
 bindPullToRefresh(() => start(true), () => viewer.hidden);
-bindWakeLock($('wake') as HTMLButtonElement);
+bindWakeLock([$('wake') as HTMLButtonElement, $('viewer-wake') as HTMLButtonElement]);
 
 const showCookedBtn = $('show-cooked') as HTMLButtonElement;
 
@@ -128,8 +129,6 @@ showCookedBtn.addEventListener('click', () => {
   else if (current.week) renderWeek(current.week, statusEl, sectionsEl);
 });
 
-syncShowCookedButton();
-
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
@@ -138,4 +137,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-start(false);
+void initStoreSync({ onApplied: syncShowCookedButton }).finally(() => {
+  syncShowCookedButton();
+  start(false);
+});

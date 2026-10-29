@@ -42,6 +42,9 @@
     </label>
     <button id="week-next" class="icon-btn week-step" type="button" aria-label="Next week" title="Next week" disabled>&#x203a;</button>
   </div>
+  <div class="bar-row wake-row">
+    <button id="wake" class="wake-btn" type="button" aria-pressed="false" title="Keep the screen awake while you cook.">Keep screen on</button>
+  </div>
 </header>
 
 <main id="main">
@@ -53,6 +56,7 @@
   <div class="viewer-top">
     <span id="viewer-caption" class="viewer-caption"></span>
     <span id="viewer-count" class="viewer-count"></span>
+    <button id="viewer-wake" class="wake-btn" type="button" aria-pressed="false" title="Keep the screen awake while you cook.">Keep screen on</button>
     <button id="viewer-cooked" class="icon-btn light cooked-btn" type="button" aria-label="Mark as cooked" aria-pressed="false" title="Cooked">&#x2713;</button>
     <button id="viewer-close" class="icon-btn light" type="button" aria-label="Close">&#x2715;</button>
   </div>
@@ -61,7 +65,6 @@
   </div>
   <button id="viewer-prev" class="nav-btn prev" type="button" aria-label="Previous">&#x2039;</button>
   <button id="viewer-next" class="nav-btn next" type="button" aria-label="Next">&#x203a;</button>
-  <button id="wake" class="wake-btn" type="button" hidden>Keep screen on</button>
 </div>
 </body>
 </html>
