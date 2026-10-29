@@ -4,13 +4,21 @@ Static recipe card viewer served by nginx. Week folders and images are read from
 
 ### Recipe file names (per week folder)
 
-Cards use **meal slots**, not weekdays:
+Cards use **meal slots** when present:
 
 - Dinners: `D1 …`, `D2 …` (e.g. `D1 Turkey Tacos.png`)
 - Breakfasts: `B1 …`, `B2 …`
 - Lunches: `L1 …`, `L2 …`
 
 Legacy `3 Wed - …` dinner names still work; URLs use `d3` (old `/wed` links still open the card).
+
+**Weekday-only** cards (no meal slot) use the day name as the prefix, e.g. `Wed - Stir Fry.png` or `Wednesday Stir Fry.png`. They appear under that day’s heading.
+
+**Bonus** cards start with `Bonus`, e.g. `Bonus - Extra Brownies.png`.
+
+### Cooked / hide
+
+In the full-screen viewer, tap **✓** to mark the open recipe as cooked. Cooked cards are hidden from the week grid. Use the header **✓** toggle to show cooked cards again (dimmed, struck through); open one and tap **✓** to unmark.
 
 ## Run on a NAS (Docker)
 

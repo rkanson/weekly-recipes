@@ -10,7 +10,7 @@ test.describe('Recipes viewer', () => {
   test('loads week grid and opens viewer with deep link', async ({ page }) => {
     await page.goto('/app/2026-10-19/d1');
     await expect(page.locator('.section.dinners h2')).toHaveText('Dinners');
-    await expect(page.locator('.tile')).toHaveCount(1);
+    await expect(page.locator('.section.dinners .tile')).toHaveCount(1);
     await expect(page.locator('#viewer')).not.toBeHidden();
     await expect(page.locator('#viewer-caption')).toHaveText('Turkey Tacos');
   });
@@ -74,5 +74,20 @@ test.describe('Recipes viewer', () => {
     await page.goto('/app/2026-10-19/d1');
     await page.keyboard.press('Escape');
     await expect(page.locator('#viewer')).toBeHidden();
+  });
+
+  test('weekday and bonus cards appear in their sections', async ({ page }) => {
+    await page.goto('/app/2026-10-19');
+    await expect(page.locator('.section.wed .tile .cap')).toHaveText('Midweek Pasta');
+    await expect(page.locator('.section.bonus .tile .cap')).toHaveText('Brownies');
+  });
+
+  test('marking cooked hides a card until show cooked is on', async ({ page }) => {
+    await page.goto('/app/2026-10-19/d1');
+    await page.locator('#viewer-cooked').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.section.dinners .tile')).toHaveCount(0);
+    await page.locator('#show-cooked').click();
+    await expect(page.locator('.section.dinners .tile.cooked')).toHaveCount(1);
   });
 });

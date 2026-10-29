@@ -1,3 +1,4 @@
+import { hideCookedCard, isCooked, toggleCooked } from './cooked';
 import { routeFromUrl, setUrl, weekPath } from './routing';
 import { saveResume } from './resume';
 import { current } from './state';
@@ -11,6 +12,7 @@ let vCount!: HTMLElement;
 let btnPrev!: HTMLButtonElement;
 let btnNext!: HTMLButtonElement;
 let btnClose!: HTMLButtonElement;
+let btnCooked!: HTMLButtonElement;
 let onWeekRoute: ((week: string, slug: string | null) => void) | null = null;
 
 let idx = 0;
@@ -38,6 +40,7 @@ export function initViewer(refs: {
   btnPrev: HTMLButtonElement;
   btnNext: HTMLButtonElement;
   btnClose: HTMLButtonElement;
+  btnCooked: HTMLButtonElement;
   onWeekRoute?: (week: string, slug: string | null) => void;
 }): void {
   viewer = refs.viewer;
@@ -48,8 +51,10 @@ export function initViewer(refs: {
   btnPrev = refs.btnPrev;
   btnNext = refs.btnNext;
   btnClose = refs.btnClose;
+  btnCooked = refs.btnCooked;
   onWeekRoute = refs.onWeekRoute ?? null;
 
+  btnCooked.addEventListener('click', onCookedClick);
   btnPrev.addEventListener('click', () => show(idx - 1));
   btnNext.addEventListener('click', () => show(idx + 1));
   btnClose.addEventListener('click', () => closeViewer(false));
@@ -106,6 +111,32 @@ function stagePoint(e: PointerEvent | WheelEvent): { x: number; y: number } {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
+function syncCookedButton(): void {
+  if (!current.week || !current.images.length) {
+    btnCooked.setAttribute('aria-pressed', 'false');
+    btnCooked.classList.remove('on');
+    return;
+  }
+  const it = current.images[idx];
+  const cooked = it ? isCooked(current.week, it.name) : false;
+  btnCooked.setAttribute('aria-pressed', cooked ? 'true' : 'false');
+  btnCooked.classList.toggle('on', cooked);
+}
+
+function onCookedClick(): void {
+  const it = current.images[idx];
+  if (!it || !current.week) return;
+  const markingCooked = toggleCooked(current.week, it.name);
+  if (markingCooked && hideCookedCard(current.week, it.name)) {
+    if (!current.images.length) {
+      closeViewer(false);
+      return;
+    }
+    show(Math.min(idx, current.images.length - 1));
+  }
+  syncCookedButton();
+}
+
 function show(i: number): void {
   if (!current.images.length) return;
   idx = Math.max(0, Math.min(current.images.length - 1, i));
@@ -120,6 +151,7 @@ function show(i: number): void {
   if (current.week) saveResume({ week: current.week, slug: it.slug });
   btnPrev.disabled = idx === 0;
   btnNext.disabled = idx === current.images.length - 1;
+  syncCookedButton();
   [idx - 1, idx + 1].forEach((j) => {
     if (j >= 0 && j < current.images.length) {
       const p = new Image();

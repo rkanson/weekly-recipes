@@ -1,5 +1,6 @@
 import { GROUPS, PHOTO_GROUPS, PREVIEW_RE, IMAGE_RE, collator } from './config';
 import { cardSlug, cardSlugAliases, prettyName } from './cards';
+import { hideCookedCard, isCooked, setCookedChangeHandler } from './cooked';
 import { el } from './dom';
 import { dirUrl, fileUrl, getListing } from './listing';
 import { photoFor, setPhotosChangeHandler } from './photos';
@@ -75,6 +76,7 @@ export function renderWeek(
         sec.appendChild(el('h2', undefined, GROUPS[gi].title));
         const grid = el('div', 'grid');
         b.forEach((name) => {
+          if (hideCookedCard(week, name)) return;
           const idx = current.images.length;
           let slug = cardSlug(name);
           const base = slug;
@@ -92,11 +94,12 @@ export function renderWeek(
           current.images.push(item);
           const tile = el('button', 'tile');
           tile.type = 'button';
+          if (isCooked(week, name)) tile.classList.add('cooked');
           const img = el('img');
           img.loading = 'lazy';
           img.decoding = 'async';
           img.alt = item.caption;
-          const photo = PHOTO_GROUPS[GROUPS[gi].key] ? photoFor(name) : null;
+          const photo = (PHOTO_GROUPS[GROUPS[gi].key] ?? PHOTO_GROUPS.other) ? photoFor(name) : null;
           tile.classList.add(photo ? 'photo' : 'card');
           img.src = photo || item.src;
           img.addEventListener('error', () => {
@@ -124,6 +127,11 @@ export function renderWeek(
     };
 
   setPhotosChangeHandler(() => {
+    if (token !== current.token || !latest) return;
+    paint(latest);
+  });
+
+  setCookedChangeHandler(() => {
     if (token !== current.token || !latest) return;
     paint(latest);
   });

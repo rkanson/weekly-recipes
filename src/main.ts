@@ -1,3 +1,4 @@
+import { loadShowCooked, saveShowCooked } from './cooked';
 import { $ } from './dom';
 import { dirUrl, getListing } from './listing';
 import { loadPhotos } from './photos';
@@ -37,6 +38,7 @@ initViewer({
   btnPrev: $('viewer-prev') as HTMLButtonElement,
   btnNext: $('viewer-next') as HTMLButtonElement,
   btnClose: $('viewer-close') as HTMLButtonElement,
+  btnCooked: $('viewer-cooked') as HTMLButtonElement,
   onWeekRoute: (week, slug) => {
     noteWeekChoice();
     weekSel.value = week;
@@ -96,6 +98,23 @@ $('refresh').addEventListener('click', () => start(true));
 
 bindPullToRefresh(() => start(true), () => viewer.hidden);
 bindWakeLock($('wake') as HTMLButtonElement);
+
+const showCookedBtn = $('show-cooked') as HTMLButtonElement;
+
+function syncShowCookedButton(): void {
+  const on = loadShowCooked();
+  showCookedBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  showCookedBtn.classList.toggle('on', on);
+  showCookedBtn.title = on ? 'Hide cooked recipes' : 'Show cooked recipes';
+}
+
+showCookedBtn.addEventListener('click', () => {
+  saveShowCooked(!loadShowCooked());
+  syncShowCookedButton();
+  if (current.week) renderWeek(current.week, statusEl, sectionsEl);
+});
+
+syncShowCookedButton();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

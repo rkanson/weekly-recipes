@@ -1,12 +1,21 @@
-import { collator, IMAGE_RE, LABEL_PREFIX_RE, PHOTOS_DIR, SLOT_PREFIX_RE } from './config';
+import { BONUS_PREFIX_RE, collator, IMAGE_RE, LABEL_PREFIX_RE, PHOTOS_DIR, SLOT_PREFIX_RE } from './config';
 import { dirUrl, fileUrl, getListing } from './listing';
 
 function normDish(s: string): string {
   return s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+const WEEKDAY_CAPTION_RE =
+  /^(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(\s+-\s+|\s+)/i;
+
 export function cardBaseName(file: string): string {
-  return file.replace(/\.[^.]+$/, '').replace(SLOT_PREFIX_RE, '').replace(LABEL_PREFIX_RE, '').trim();
+  return file
+    .replace(/\.[^.]+$/, '')
+    .replace(SLOT_PREFIX_RE, '')
+    .replace(BONUS_PREFIX_RE, '')
+    .replace(WEEKDAY_CAPTION_RE, '')
+    .replace(LABEL_PREFIX_RE, '')
+    .trim();
 }
 
 export function cardDish(file: string): string {
