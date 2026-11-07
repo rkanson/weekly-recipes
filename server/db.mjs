@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { normalizeMenu } from './menu.mjs';
 
 const MAX_NAME = 300;
 const MAX_ROWS = 5000;
@@ -22,6 +23,11 @@ export function openDb(path) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS menu (
+      week TEXT PRIMARY KEY,
+      files TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
   return db;
 }
@@ -40,13 +46,45 @@ function now() {
   return new Date().toISOString();
 }
 
+function readMenus(db) {
+  return db
+    .prepare('SELECT week, files FROM menu ORDER BY week')
+    .all()
+    .map((row) => {
+      let files = [];
+      try {
+        const parsed = JSON.parse(row.files);
+        if (Array.isArray(parsed)) files = parsed.filter((name) => typeof name === 'string');
+      } catch {
+        files = [];
+      }
+      return { week: row.week, files };
+    })
+    .filter((row) => row.files.length > 0);
+}
+
 export function readState(db) {
   const cooked = db.prepare('SELECT week, file FROM cooked ORDER BY week, file').all();
   const show = db.prepare('SELECT value FROM pref WHERE key = ?').get('showCooked');
   return {
     cooked,
-    showCooked: show ? show.value === '1' : null
+    showCooked: show ? show.value === '1' : null,
+    menus: readMenus(db)
   };
+}
+
+/** Replace one week's preview menu. An empty file list removes it. */
+export function setMenu(db, body) {
+  const menu = normalizeMenu(body);
+  if (menu.files.length === 0) {
+    db.prepare('DELETE FROM menu WHERE week = ?').run(menu.week);
+  } else {
+    db.prepare(
+      `INSERT INTO menu (week, files, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(week) DO UPDATE SET files = excluded.files, updated_at = excluded.updated_at`
+    ).run(menu.week, JSON.stringify(menu.files), now());
+  }
+  return readState(db);
 }
 
 export function setCooked(db, week, files, cooked) {

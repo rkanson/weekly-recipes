@@ -37,29 +37,51 @@ export function mondayIsoForToday(): string {
   return isoDate(m.getTime())!;
 }
 
+function compareWeeks(a: WeekInfo, b: WeekInfo): number {
+  return (
+    b.date - a.date ||
+    (b.dated ? 1 : 0) - (a.dated ? 1 : 0) ||
+    b.mtime - a.mtime ||
+    collator.compare(b.name, a.name)
+  );
+}
+
+export function weekInfoFromName(name: string, mtime?: string): WeekInfo | null {
+  if (!WEEK_RE.test(name)) return null;
+  const mt = Date.parse(mtime || '');
+  const date = weekDate(name, mtime);
+  return {
+    name,
+    date: date ?? 0,
+    iso: isoDate(date),
+    dated: ISO_WEEK_RE.test(name),
+    mtime: isNaN(mt) ? 0 : mt
+  };
+}
+
 export function parseWeeksFromListing(
   items: { type: string; name: string; mtime?: string }[]
 ): WeekInfo[] {
   return items
     .filter((x) => x.type === 'directory' && !EXCLUDE[x.name.toLowerCase()] && WEEK_RE.test(x.name))
-    .map((x) => {
-      const mt = Date.parse(x.mtime || '');
-      const date = weekDate(x.name, x.mtime);
-      return {
-        name: x.name,
-        date: date ?? 0,
-        iso: isoDate(date),
-        dated: ISO_WEEK_RE.test(x.name),
-        mtime: isNaN(mt) ? 0 : mt
-      };
-    })
-    .sort(
-      (a, b) =>
-        b.date - a.date ||
-        (b.dated ? 1 : 0) - (a.dated ? 1 : 0) ||
-        b.mtime - a.mtime ||
-        collator.compare(b.name, a.name)
-    );
+    .map((x) => weekInfoFromName(x.name, x.mtime))
+    .filter((w): w is WeekInfo => !!w)
+    .sort(compareWeeks);
+}
+
+/** Add posted menus whose week folder is not on disk yet, newest first. */
+export function mergeMenuWeeks(weeks: WeekInfo[], menus: { week: string; files: string[] }[]): WeekInfo[] {
+  const seen = new Set(weeks.map((w) => w.name));
+  const extra: WeekInfo[] = [];
+  for (const menu of menus) {
+    if (!menu.files.length || seen.has(menu.week)) continue;
+    const info = weekInfoFromName(menu.week);
+    if (!info) continue;
+    seen.add(menu.week);
+    extra.push(info);
+  }
+  if (!extra.length) return weeks;
+  return weeks.concat(extra).sort(compareWeeks);
 }
 
 export function weekLabel(w: WeekInfo): string {

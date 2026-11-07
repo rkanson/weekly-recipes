@@ -1,5 +1,5 @@
 /* App shell + recipe images (scope /). Bump CACHE when static assets change materially. */
-var CACHE = 'recipes-app-6';
+var CACHE = 'recipes-app-7';
 var IMAGE_CACHE = 'recipes-images-v2';
 var SHELL = [
   '/app/index.html',

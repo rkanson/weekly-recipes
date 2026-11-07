@@ -19,9 +19,15 @@ interface CookedRow {
   file: string;
 }
 
+interface MenuWeek {
+  week: string;
+  files: string[];
+}
+
 interface RemoteState {
   cooked: CookedRow[];
   showCooked: boolean | null;
+  menus: MenuWeek[];
 }
 
 type PendingOp =
@@ -72,20 +78,35 @@ async function request(path: string, method: string, body?: unknown): Promise<Re
   }
 }
 
+function parseMenus(data: Partial<RemoteState>): MenuWeek[] {
+  if (!Array.isArray(data.menus)) return [];
+  const menus: MenuWeek[] = [];
+  for (const row of data.menus) {
+    if (!row || typeof row.week !== 'string' || !Array.isArray(row.files)) continue;
+    const files = row.files.filter((name) => typeof name === 'string' && name.length > 0);
+    if (files.length) menus.push({ week: row.week, files });
+  }
+  return menus;
+}
+
+function parseRemote(data: Partial<RemoteState>): RemoteState {
+  const cooked = Array.isArray(data.cooked)
+    ? data.cooked.filter((row) => row && typeof row.week === 'string' && typeof row.file === 'string')
+    : [];
+  return {
+    cooked,
+    showCooked: typeof data.showCooked === 'boolean' ? data.showCooked : null,
+    menus: parseMenus(data)
+  };
+}
+
 async function readState(): Promise<RemoteState | FetchStatus> {
   const res = await request('/api/state', 'GET');
   if (res === 'offline') return 'offline';
   if (res.status === 404) return 'unsupported';
   if (!res.ok) return 'offline';
   try {
-    const data = (await res.json()) as Partial<RemoteState>;
-    const cooked = Array.isArray(data.cooked)
-      ? data.cooked.filter((row) => row && typeof row.week === 'string' && typeof row.file === 'string')
-      : [];
-    return {
-      cooked,
-      showCooked: typeof data.showCooked === 'boolean' ? data.showCooked : null
-    };
+    return parseRemote((await res.json()) as Partial<RemoteState>);
   } catch {
     return 'offline';
   }
@@ -136,6 +157,14 @@ function applyState(state: RemoteState): boolean {
 
 let unsupported = false;
 let syncing = false;
+let menusKey = '';
+
+function sameMenus(menus: MenuWeek[]): boolean {
+  const key = JSON.stringify(menus);
+  if (key === menusKey) return true;
+  menusKey = key;
+  return false;
+}
 
 async function publishLocalCooked(): Promise<RemoteState | 'offline' | null> {
   try {
@@ -153,20 +182,13 @@ async function publishLocalCooked(): Promise<RemoteState | 'offline' | null> {
     /* still apply the shared list */
   }
   try {
-    const data = (await res.json()) as Partial<RemoteState>;
-    const cooked = Array.isArray(data.cooked)
-      ? data.cooked.filter((row) => row && typeof row.week === 'string' && typeof row.file === 'string')
-      : [];
-    return {
-      cooked,
-      showCooked: typeof data.showCooked === 'boolean' ? data.showCooked : null
-    };
+    return parseRemote((await res.json()) as Partial<RemoteState>);
   } catch {
     return 'offline';
   }
 }
 
-async function syncOnce(onApplied?: () => void): Promise<Status> {
+async function syncOnce(onApplied?: () => void, onMenus?: (menus: MenuWeek[]) => void): Promise<Status> {
   if (unsupported || syncing) return unsupported ? 'unsupported' : 'ready';
   syncing = true;
   try {
@@ -191,6 +213,7 @@ async function syncOnce(onApplied?: () => void): Promise<Status> {
       state = again;
     }
     if (cookedRevision() !== gen) return 'ready';
+    if (!sameMenus(state.menus)) onMenus?.(state.menus);
     if (applyState(state)) onApplied?.();
     return 'ready';
   } finally {
@@ -198,16 +221,19 @@ async function syncOnce(onApplied?: () => void): Promise<Status> {
   }
 }
 
-function watchSharedCooked(onApplied?: () => void): void {
+function watchSharedCooked(onApplied?: () => void, onMenus?: (menus: MenuWeek[]) => void): void {
   const tick = () => {
     if (unsupported || document.visibilityState === 'hidden') return;
-    void syncOnce(onApplied);
+    void syncOnce(onApplied, onMenus);
   };
   document.addEventListener('visibilitychange', tick);
   window.setInterval(tick, POLL_MS);
 }
 
-export function initStoreSync(opts?: { onApplied?: () => void }): Promise<void> {
+export function initStoreSync(opts?: {
+  onApplied?: () => void;
+  onMenus?: (menus: MenuWeek[]) => void;
+}): Promise<void> {
   setPersistSink({
     cooked: (week, files, cooked) => {
       void sendOp({ type: 'cooked', week, files, cooked }).then((result) => {
@@ -220,11 +246,11 @@ export function initStoreSync(opts?: { onApplied?: () => void }): Promise<void> 
       });
     }
   });
-  return syncOnce(opts?.onApplied).then((status) => {
-    if (status !== 'unsupported') watchSharedCooked(opts?.onApplied);
+  return syncOnce(opts?.onApplied, opts?.onMenus).then((status) => {
+    if (status !== 'unsupported') watchSharedCooked(opts?.onApplied, opts?.onMenus);
     if (status === 'offline') {
       window.setTimeout(() => {
-        void syncOnce(opts?.onApplied);
+        void syncOnce(opts?.onApplied, opts?.onMenus);
       }, 3000);
     }
   });

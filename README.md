@@ -24,6 +24,53 @@ Those marks are stored in one SQLite database for the household. Marking a recip
 
 **All uncooked** in the week menu lists every recipe that is not marked cooked, from every week. The newest week is first. Each card is labeled with its day. Marking one cooked removes it from that list. **Show cooked** includes the cooked cards there too.
 
+### Upcoming week preview
+
+The grocery bot can post next week's recipes before the card pictures exist. That week shows up in the week menu with **Preview** on it. Each meal is a text tile until a card image with the same name is in the week folder; then the picture replaces the tile.
+
+Posting again replaces that week. An empty meal list removes it. The site is already behind Cloudflare Access, so the bot sends its service token on the request. This app does not check the token itself.
+
+HTTP and MCP write the same list. A bot can use either, or both in one run (for example post with MCP, then have the card builder read `GET /api/state`). [docs/bot-preview.md](docs/bot-preview.md) shows that sequence, the shared meal payload, and both calls.
+
+```http
+PUT /api/menu
+CF-Access-Client-Id: <service-token-id>
+CF-Access-Client-Secret: <service-token-secret>
+Content-Type: application/json
+
+{
+  "week": "2026-11-09 (Nov 9-15)",
+  "meals": [
+    { "slot": "B1", "title": "Berry Yogurt Bowls" },
+    { "slot": "L1", "title": "Hummus Veggie Plates" },
+    { "slot": "Mon", "title": "Turkey Tacos" },
+    { "slot": "Bonus", "title": "Peanut Butter Cookies" }
+  ]
+}
+```
+
+Slots are `B1`/`B2`, `L1`/`L2`, `Mon` through `Sun`, and `Bonus`. Titles have to match the card file names the bot will generate (`Mon - Turkey Tacos.png`). `files` can be those filenames instead of `meals`. `POST /api/menu` does the same thing.
+
+The same actions are available over MCP at `https://recipes.example.com/api/mcp` (stateless streamable HTTP). Point the bot at that URL and send the Cloudflare Access service token on every request. Tools:
+
+- `post_week_menu` — `week` plus `meals` (`slot`, `title`). Replaces that week. An empty `meals` list removes it.
+- `clear_week_menu` — `week`.
+- `list_preview_menus` — what is posted right now.
+
+```json
+{
+  "mcpServers": {
+    "recipes": {
+      "url": "https://recipes.example.com/api/mcp",
+      "headers": {
+        "CF-Access-Client-Id": "<service-token-id>",
+        "CF-Access-Client-Secret": "<service-token-secret>"
+      }
+    }
+  }
+}
+```
+
 ## Run on a NAS (Docker)
 
 1. Publish a release (tag `v*`, e.g. `v1.0.0`) or use `ghcr.io/rkanson/recipes-viewer:latest` after the first release build.

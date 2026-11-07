@@ -6,7 +6,7 @@ import { loadPhotos } from './photos';
 import { bindOpenViewer, populateWeeks, renderUncooked, renderWeek, setStatus } from './render';
 import { routeFromUrl } from './routing';
 import { openViewer } from './viewer';
-import { parseWeeksFromListing } from './weeks';
+import { mergeMenuWeeks, parseWeeksFromListing } from './weeks';
 import { bindWeekNav } from './week-nav';
 import { initViewer } from './viewer';
 import { bindPullToRefresh } from './ptr';
@@ -14,7 +14,7 @@ import { initStoreSync } from './store-sync';
 import { bindWakeLock } from './wake';
 import { current } from './state';
 import { syncWeekNav } from './week-nav';
-import type { ListingItem, RouteTarget } from './types';
+import type { ListingItem, MenuWeek, RouteTarget, WeekInfo } from './types';
 import { openSlug } from './render';
 
 const weekSel = $('week') as HTMLSelectElement;
@@ -25,8 +25,40 @@ const weekPrev = $('week-prev') as HTMLButtonElement;
 const weekNext = $('week-next') as HTMLButtonElement;
 
 let weekChoiceEpoch = 0;
+let diskWeeks: WeekInfo[] = [];
+let weeksReady = false;
 function noteWeekChoice(): void {
   weekChoiceEpoch++;
+}
+
+function openRoute(): RouteTarget | null {
+  if (current.mode === 'uncooked') return { week: '', slug: null, uncooked: true };
+  if (current.week) return { week: current.week, slug: null };
+  return null;
+}
+
+function showWeeks(route: RouteTarget | null | 'from-url'): void {
+  const weeks = mergeMenuWeeks(diskWeeks, current.menus);
+  current.weeks = weeks;
+  const resolved = route === 'from-url' ? routeFromUrl() : route;
+  populateWeeks(weeks, weekSel, statusEl, sectionsEl, resolved, diskWeeks);
+}
+
+function applyPostedMenus(menus: MenuWeek[]): void {
+  current.menus = menus;
+  if (!weeksReady) return;
+  const weeks = mergeMenuWeeks(diskWeeks, menus);
+  const same =
+    weeks.length === current.weeks.length && weeks.every((week, i) => week.name === current.weeks[i].name);
+  const selected = weekSel.value;
+  current.weeks = weeks;
+  if (!same) {
+    populateWeeks(weeks, weekSel, statusEl, sectionsEl, openRoute(), diskWeeks);
+    if (selected && Array.from(weekSel.options).some((opt) => opt.value === selected)) weekSel.value = selected;
+    return;
+  }
+  if (current.mode === 'uncooked') renderUncooked(statusEl, sectionsEl);
+  else if (current.week) renderWeek(current.week, statusEl, sectionsEl);
 }
 
 bindOpenViewer(openViewer);
@@ -57,10 +89,9 @@ function applyWeeksFromListing(
   route: RouteTarget | null | 'from-url'
 ): void {
   loadPhotos(items.some((x) => x.type === 'directory' && x.name === 'Photos'));
-  const weeks = parseWeeksFromListing(items);
-  current.weeks = weeks;
-  const resolved = route === 'from-url' ? routeFromUrl() : route;
-  populateWeeks(weeks, weekSel, statusEl, sectionsEl, resolved);
+  diskWeeks = parseWeeksFromListing(items);
+  weeksReady = true;
+  showWeeks(route);
 }
 
 function start(keepSelection: boolean): void {
@@ -133,7 +164,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-void initStoreSync({ onApplied: syncShowCookedButton }).finally(() => {
+void initStoreSync({ onApplied: syncShowCookedButton, onMenus: applyPostedMenus }).finally(() => {
   syncShowCookedButton();
   start(false);
 });

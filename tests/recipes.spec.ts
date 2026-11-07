@@ -23,6 +23,67 @@ test.describe('Recipes viewer', () => {
     await expect(page).toHaveURL(/\/app\/2026-10-26$/);
   });
 
+  test('a posted menu is a preview week before card pictures exist', async ({ page }) => {
+    const week = '2026-11-09 (Nov 9-15)';
+    const state = {
+      cooked: [] as { week: string; file: string }[],
+      showCooked: false,
+      menus: [
+        {
+          week: RESUME_WEEK,
+          files: ['Mon - Chicken Fajita Bowls.png', 'Tue - Sheet-Pan Sausage.png']
+        },
+        {
+          week,
+          files: [
+            'B1 - Berry Yogurt Bowls.png',
+            'Mon - Turkey Taco Skillet.png',
+            'Mon - Turkey Taco Skillet.png',
+            'Bonus - Peanut Butter Cookies.png'
+          ]
+        }
+      ]
+    };
+    await page.route('**/api/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/state' || path === '/api/cooked/union') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(state)
+        });
+        return;
+      }
+      await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto('/app');
+    await expect(page.locator('#week')).toHaveValue(RESUME_WEEK);
+    await expect(page.locator('.section.mon .tile.preview')).toHaveCount(0);
+    await expect(page.locator('.section.mon .tile.card')).toHaveCount(1);
+    await expect(page.locator('.section.tue .tile.preview .cap-name')).toHaveText('Sheet-Pan Sausage');
+    await expect(page.locator('#week option:checked')).toHaveText('Oct 26-Nov 1 · Preview');
+    await expect(page.locator('#week-prev')).toBeDisabled();
+    await expect(page.locator('#week-next')).toBeEnabled();
+    await expect(page.locator('#week option[value="' + week + '"]')).toHaveText('Nov 9-15 · Preview');
+    await page.locator('#week-next').click();
+    await expect(page.locator('#week')).toHaveValue(week);
+    await expect(page).toHaveURL(/\/app\/2026-11-09$/);
+    await expect(page.locator('#status')).toHaveText('Preview. Recipe cards are not in yet.');
+    await expect(page.locator('.tile.preview')).toHaveCount(3);
+    await expect(page.locator('.section.breakfast .cap-name')).toHaveText('Berry Yogurt Bowls');
+    await expect(page.locator('.section.mon .cap-name')).toHaveText('Turkey Taco Skillet');
+    await expect(page.locator('.section.mon .cap-flag')).toHaveText('Preview');
+    await expect(page.locator('.section.bonus .cap-name')).toHaveText('Peanut Butter Cookies');
+    await page.locator('.section.mon .tile').click();
+    await expect(page.locator('#viewer')).toBeVisible();
+    await expect(page.locator('#viewer-img')).toBeHidden();
+    await expect(page.locator('#viewer-pending')).toContainText('Turkey Taco Skillet');
+    await expect(page.locator('#viewer-pending')).toContainText('Recipe card not ready yet');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#viewer')).toBeHidden();
+  });
+
   test('the only week is the current one and both steps are disabled', async ({ page }) => {
     await page.goto('/app');
     await expect(page.locator('#week')).toHaveValue('2026-10-26 (Oct 26-Nov 1)');

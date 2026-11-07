@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { openDb, readState, setCooked, setShowCooked, unionCooked } from './db.mjs';
+import { openDb, readState, setCooked, setMenu, setShowCooked, unionCooked } from './db.mjs';
+import { handleMcpMessage, writeMcp } from './mcp.mjs';
 
 function send(res, status, body) {
   const payload = body == null ? '' : JSON.stringify(body);
@@ -63,6 +64,20 @@ export function createPersistServer(db) {
         const body = await readJson(req);
         setShowCooked(db, body.showCooked);
         send(res, 200, readState(db));
+        return;
+      }
+      if (path === '/api/mcp') {
+        if (req.method !== 'POST') {
+          send(res, 405, { error: 'method not allowed' });
+          return;
+        }
+        const body = await readJson(req);
+        writeMcp(res, req, handleMcpMessage(db, body));
+        return;
+      }
+      if ((req.method === 'PUT' || req.method === 'POST') && path === '/api/menu') {
+        const body = await readJson(req);
+        send(res, 200, setMenu(db, body));
         return;
       }
       if (req.method === 'POST' && path === '/api/cooked/union') {

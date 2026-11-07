@@ -7,7 +7,7 @@ RUN npm ci && npm run build
 
 FROM node:22-alpine AS persist
 WORKDIR /app
-COPY server/db.mjs server/persist.mjs ./
+COPY server/db.mjs server/menu.mjs server/mcp.mjs server/persist.mjs ./
 ENV DATA_PATH=/data/recipes.sqlite
 ENV PORT=8081
 ENV HOST=0.0.0.0

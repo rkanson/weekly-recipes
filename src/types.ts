@@ -22,12 +22,20 @@ export interface CardItem {
   week: string;
   /** Filenames merged into this tile (same dish in one section). */
   dishFiles: string[];
+  /** Listed in menu.json; the recipe card image is not in the week folder yet. */
+  preview?: boolean;
 }
 
 export interface RouteTarget {
   week: string;
   slug: string | null;
   uncooked?: boolean;
+}
+
+export interface MenuWeek {
+  week: string;
+  /** Card filenames the bot will generate, such as `Mon - Turkey Tacos.png`. */
+  files: string[];
 }
 
 export interface ResumeState {

@@ -147,13 +147,30 @@ function onCookedClick(): void {
   syncCookedButton();
 }
 
+function showPending(caption: string, preview: boolean): void {
+  const pending = document.getElementById('viewer-pending');
+  const name = document.getElementById('viewer-pending-name');
+  if (preview) {
+    vImg.hidden = true;
+    vImg.removeAttribute('src');
+    if (name) name.textContent = caption;
+    if (pending) pending.hidden = false;
+    return;
+  }
+  vImg.hidden = false;
+  if (pending) pending.hidden = true;
+}
+
 function show(i: number): void {
   if (!current.images.length) return;
   idx = Math.max(0, Math.min(current.images.length - 1, i));
   const it = current.images[idx];
   resetZoom(false);
-  vImg.src = it.src;
-  vImg.alt = it.caption;
+  showPending(it.caption, !!it.preview);
+  if (!it.preview) {
+    vImg.src = it.src;
+    vImg.alt = it.caption;
+  }
   vCap.textContent = it.caption;
   viewer.setAttribute('aria-label', it.caption);
   vCount.textContent = idx + 1 + ' / ' + current.images.length;
@@ -166,9 +183,10 @@ function show(i: number): void {
   btnNext.disabled = idx === current.images.length - 1;
   syncCookedButton();
   [idx - 1, idx + 1].forEach((j) => {
-    if (j >= 0 && j < current.images.length) {
+    const src = current.images[j]?.src;
+    if (src) {
       const p = new Image();
-      p.src = current.images[j].src;
+      p.src = src;
     }
   });
 }
@@ -195,7 +213,10 @@ export function closeViewer(fromPop?: boolean): void {
   viewer.hidden = true;
   document.body.style.overflow = '';
   viewer.setAttribute('aria-label', 'Recipe card');
+  vImg.hidden = false;
   vImg.removeAttribute('src');
+  const pending = document.getElementById('viewer-pending');
+  if (pending) pending.hidden = true;
   pointers.clear();
   gesture = null;
   if (pushed && !fromPop) {

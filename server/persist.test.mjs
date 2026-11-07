@@ -15,8 +15,16 @@ async function withServer(fn) {
   const base = 'http://127.0.0.1:' + address.port;
   async function json(path, options) {
     const res = await fetch(base + path, options);
-    const body = await res.json();
-    return { status: res.status, body };
+    const type = res.headers.get('content-type') || '';
+    const raw = await res.text();
+    let body = null;
+    if (raw && type.includes('text/event-stream')) {
+      const line = raw.split('\n').find((item) => item.startsWith('data: '));
+      body = line ? JSON.parse(line.slice('data: '.length)) : null;
+    } else if (raw) {
+      body = JSON.parse(raw);
+    }
+    return { status: res.status, body, type };
   }
   try {
     await fn(json);
@@ -35,6 +43,7 @@ test('health and empty state', async () => {
     const state = await json('/api/state');
     assert.deepEqual(state.body.cooked, []);
     assert.equal(state.body.showCooked, null);
+    assert.deepEqual(state.body.menus, []);
   });
 });
 
@@ -101,6 +110,147 @@ test('every phone adds to the same cooked list', async () => {
       body: JSON.stringify({ showCooked: false })
     });
     assert.equal(prefs.body.showCooked, false);
+  });
+});
+
+test('a posted menu is stored for the preview week', async () => {
+  await withServer(async (json) => {
+    const week = '2026-11-09 (Nov 9-15)';
+    const posted = await json('/api/menu', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        week,
+        meals: [
+          { slot: 'Mon', title: 'Turkey Tacos' },
+          { slot: 'b2', title: 'Yogurt Bowls' },
+          { slot: 'Bonus', name: 'Cookies' }
+        ],
+        files: ['Mon - Turkey Tacos.png']
+      })
+    });
+    assert.equal(posted.status, 200);
+    assert.deepEqual(posted.body.menus, [
+      {
+        week,
+        files: ['Mon - Turkey Tacos.png', 'B2 - Yogurt Bowls.png', 'Bonus - Cookies.png']
+      }
+    ]);
+
+    const replaced = await json('/api/menu', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ week, meals: [{ slot: 'Tue', title: 'Chili' }] })
+    });
+    assert.deepEqual(replaced.body.menus[0].files, ['Tue - Chili.png']);
+
+    const cleared = await json('/api/menu', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ week, meals: [] })
+    });
+    assert.deepEqual(cleared.body.menus, []);
+
+    const bad = await json('/api/menu', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ week: '../etc', meals: [] })
+    });
+    assert.equal(bad.status, 400);
+  });
+});
+
+test('mcp posts a preview menu and lists it back', async () => {
+  await withServer(async (json) => {
+    const week = '2026-11-09 (Nov 9-15)';
+    const init = await json('/api/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '0' } }
+      })
+    });
+    assert.equal(init.status, 200);
+    assert.match(init.type, /text\/event-stream/);
+    assert.equal(init.body.result.serverInfo.name, 'recipes-viewer');
+    assert.equal(init.body.result.protocolVersion, '2025-03-26');
+
+    const noted = await json('/api/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    });
+    assert.equal(noted.status, 202);
+
+    const listed = await json('/api/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+    });
+    const names = listed.body.result.tools.map((tool) => tool.name);
+    assert.deepEqual(names, ['post_week_menu', 'clear_week_menu', 'list_preview_menus']);
+
+    const posted = await json('/api/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'post',
+        method: 'tools/call',
+        params: {
+          name: 'post_week_menu',
+          arguments: {
+            week,
+            meals: [
+              { slot: 'Mon', title: 'Turkey Tacos' },
+              { slot: 'B1', title: 'Berry Yogurt Bowls' }
+            ]
+          }
+        }
+      })
+    });
+    assert.equal(posted.body.result.isError, false);
+    assert.match(posted.body.result.content[0].text, /Mon - Turkey Tacos\.png/);
+
+    const state = await json('/api/state');
+    assert.deepEqual(state.body.menus[0].files, ['Mon - Turkey Tacos.png', 'B1 - Berry Yogurt Bowls.png']);
+
+    const preview = await json('/api/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'list_preview_menus', arguments: {} } })
+    });
+    assert.match(preview.body.result.content[0].text, /Turkey Tacos/);
+
+    const bad = await json('/api/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'post_week_menu', arguments: { week: 'nope', meals: [] } }
+      })
+    });
+    assert.equal(bad.body.result.isError, true);
+    assert.match(bad.body.result.content[0].text, /week is required/);
+
+    const cleared = await json('/api/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'clear_week_menu', arguments: { week } }
+      })
+    });
+    assert.match(cleared.body.result.content[0].text, /Removed the preview menu/);
+    const after = await json('/api/state');
+    assert.deepEqual(after.body.menus, []);
   });
 });
 

@@ -188,6 +188,12 @@ main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 1
   background: var(--img-bg);
 }
 .tile.card img { object-fit: contain; }
+.tile.preview .preview-body {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; aspect-ratio: 4 / 3; padding: 16px;
+  text-align: center; background: var(--img-bg); color: var(--muted);
+  font-weight: 700; line-height: 1.3;
+}
 .tile .cap { display: block; padding: 8px 10px 10px; font-size: .92rem; font-weight: 600; color: var(--ink); }
 
 .viewer {
@@ -211,6 +217,14 @@ main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 1
   max-width: 100%; max-height: 100%; object-fit: contain;
   transform-origin: 50% 50%; will-change: transform;
   -webkit-user-drag: none;
+}
+.viewer-pending {
+  margin: 0; padding: 24px; max-width: 28rem;
+  text-align: center; font-size: 1.5rem; font-weight: 700; line-height: 1.35;
+}
+.viewer-pending small {
+  display: block; margin-top: 12px;
+  font-size: 1rem; font-weight: 500; color: #ddd;
 }
 .nav-btn {
   position: absolute; top: 50%; z-index: 3; transform: translateY(-50%);
