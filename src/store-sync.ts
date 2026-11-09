@@ -22,6 +22,7 @@ interface CookedRow {
 interface MenuWeek {
   week: string;
   files: string[];
+  details?: Record<string, string>;
 }
 
 interface RemoteState {
@@ -84,7 +85,15 @@ function parseMenus(data: Partial<RemoteState>): MenuWeek[] {
   for (const row of data.menus) {
     if (!row || typeof row.week !== 'string' || !Array.isArray(row.files)) continue;
     const files = row.files.filter((name) => typeof name === 'string' && name.length > 0);
-    if (files.length) menus.push({ week: row.week, files });
+    if (!files.length) continue;
+    const details: Record<string, string> = {};
+    const extra = (row as { details?: unknown }).details;
+    if (extra && typeof extra === 'object') {
+      for (const [file, detail] of Object.entries(extra as Record<string, unknown>)) {
+        if (typeof detail === 'string' && detail.trim()) details[file] = detail.trim();
+      }
+    }
+    menus.push(Object.keys(details).length ? { week: row.week, files, details } : { week: row.week, files });
   }
   return menus;
 }

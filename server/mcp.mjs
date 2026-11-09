@@ -14,7 +14,12 @@ const mealSchema = {
     },
     title: {
       type: 'string',
-      description: 'Dish title. It must match the card filename you will generate.'
+      description:
+        'Dish name for the card file. A side after "with", "over", or a trailing "&" is shown under the dish and left off the filename. Example: "Beef Chili Bowls with Avocado & Cheese".'
+    },
+    detail: {
+      type: 'string',
+      description: 'Optional side line when it is not already in the title, such as "with avocado and berries". The title stays the card name.'
     }
   }
 };
@@ -76,9 +81,12 @@ function toolText(text, isError) {
   };
 }
 
-function summarize(week, files) {
+function summarize(week, menu) {
+  const files = menu && menu.files ? menu.files : [];
   if (!files.length) return 'Removed the preview menu for ' + week + '.';
-  const lines = files.map((file) => '- ' + file).join('\n');
+  const lines = files
+    .map((file) => '- ' + file + (menu.details && menu.details[file] ? ' — ' + menu.details[file] : ''))
+    .join('\n');
   return (
     'Posted ' +
     files.length +
@@ -98,12 +106,12 @@ function callTool(db, name, args) {
   if (name === 'clear_week_menu') {
     const state = setMenu(db, { week: input.week, meals: [] });
     const still = state.menus.find((menu) => menu.week === input.week);
-    return toolText(summarize(input.week, still ? still.files : []));
+    return toolText(summarize(input.week, still || { files: [] }));
   }
   if (name === 'post_week_menu') {
     const state = setMenu(db, input);
     const saved = state.menus.find((menu) => menu.week === input.week);
-    return toolText(summarize(input.week, saved ? saved.files : []));
+    return toolText(summarize(input.week, saved || { files: [] }));
   }
   return toolText('Unknown tool: ' + name, true);
 }

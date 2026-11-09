@@ -52,13 +52,23 @@ function readMenus(db) {
     .all()
     .map((row) => {
       let files = [];
+      const details = {};
       try {
         const parsed = JSON.parse(row.files);
-        if (Array.isArray(parsed)) files = parsed.filter((name) => typeof name === 'string');
+        const list = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.files) ? parsed.files : [];
+        files = list.filter((name) => typeof name === 'string' && name.length > 0);
+        const extra = parsed && !Array.isArray(parsed) ? parsed.details : null;
+        if (extra && typeof extra === 'object') {
+          for (const [file, detail] of Object.entries(extra)) {
+            if (typeof detail === 'string' && detail.trim() && files.includes(file)) details[file] = detail.trim();
+          }
+        }
       } catch {
         files = [];
       }
-      return { week: row.week, files };
+      const menu = { week: row.week, files };
+      if (Object.keys(details).length) menu.details = details;
+      return menu;
     })
     .filter((row) => row.files.length > 0);
 }
@@ -82,7 +92,11 @@ export function setMenu(db, body) {
     db.prepare(
       `INSERT INTO menu (week, files, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(week) DO UPDATE SET files = excluded.files, updated_at = excluded.updated_at`
-    ).run(menu.week, JSON.stringify(menu.files), now());
+    ).run(
+      menu.week,
+      JSON.stringify(menu.details ? { files: menu.files, details: menu.details } : menu.files),
+      now()
+    );
   }
   return readState(db);
 }

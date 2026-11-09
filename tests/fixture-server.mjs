@@ -51,7 +51,7 @@ const server = http.createServer((req, res) => {
     return send(res, 200, readFileSync(sw), 'application/javascript');
   }
 
-  const trailed = path.match(/^\/app\/(today|uncooked|\d{4}-\d{2}-\d{2})(\/[a-z0-9-]+)?\/$/);
+  const trailed = path.match(/^\/app\/(today|menu|uncooked|\d{4}-\d{2}-\d{2})(\/[a-z0-9-]+)?\/$/);
   if (trailed) {
     res.writeHead(301, { Location: '/app/' + trailed[1] + (trailed[2] || '') });
     res.end();
@@ -64,7 +64,7 @@ const server = http.createServer((req, res) => {
 
   if (path.startsWith('/app/')) {
     const sub = path.slice('/app/'.length);
-    if (/^(today|uncooked|\d{4}-\d{2}-\d{2})(\/[a-z0-9-]+)?$/.test(sub)) {
+    if (/^(today|menu|uncooked|\d{4}-\d{2}-\d{2})(\/[a-z0-9-]+)?$/.test(sub)) {
       return send(res, 200, readFileSync(join(root, 'index.html')), 'text/html; charset=utf-8');
     }
     const file = join(root, sub.replace(/\//g, join.sep));

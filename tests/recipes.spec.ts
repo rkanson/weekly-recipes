@@ -31,7 +31,8 @@ test.describe('Recipes viewer', () => {
       menus: [
         {
           week: RESUME_WEEK,
-          files: ['Mon - Chicken Fajita Bowls.png', 'Tue - Sheet-Pan Sausage.png']
+          files: ['Mon - Chicken Fajita Bowls.png', 'Tue - Sheet-Pan Sausage.png'],
+          details: { 'Tue - Sheet-Pan Sausage.png': 'with peppers and onions' }
         },
         {
           week,
@@ -39,8 +40,10 @@ test.describe('Recipes viewer', () => {
             'B1 - Berry Yogurt Bowls.png',
             'Mon - Turkey Taco Skillet.png',
             'Mon - Turkey Taco Skillet.png',
+            'Fri - Beef Chili Bowls with Avocado & Cheese.png',
             'Bonus - Peanut Butter Cookies.png'
-          ]
+          ],
+          details: { 'Mon - Turkey Taco Skillet.png': 'with avocado & cheese' }
         }
       ]
     };
@@ -62,32 +65,72 @@ test.describe('Recipes viewer', () => {
     await expect(page.locator('.section.mon .tile.preview')).toHaveCount(0);
     await expect(page.locator('.section.mon .tile.card')).toHaveCount(1);
     await expect(page.locator('.section.tue .tile.preview .cap-name')).toHaveText('Sheet-Pan Sausage');
+    await expect(page.locator('.section.tue .tile.preview .preview-detail')).toHaveText('with peppers and onions');
+    await expect(page.locator('.section.tue .tile.preview .cap-flag')).toHaveText('Picture coming');
     await expect(page.locator('#week option:checked')).toHaveText('Oct 26-Nov 1 · Preview');
+    await expect(page.locator('#week option[value="menu"]')).toHaveText('Menu');
+    await expect(page.locator('#menu-jump')).toBeVisible();
+    await expect(page.locator('.menu-jump-label')).toHaveText('Nov 9-15');
     await expect(page.locator('#week-prev')).toBeDisabled();
     await expect(page.locator('#week-next')).toBeEnabled();
     await expect(page.locator('#week option[value="' + week + '"]')).toHaveText('Nov 9-15 · Preview');
     await page.locator('#week-next').click();
     await expect(page.locator('#week')).toHaveValue(week);
     await expect(page).toHaveURL(/\/app\/2026-11-09$/);
-    await expect(page.locator('#status')).toHaveText('Preview. Recipe cards are not in yet.');
-    await expect(page.locator('.tile.preview')).toHaveCount(3);
-    await expect(page.locator('.section.breakfast .cap-name')).toHaveText('Berry Yogurt Bowls');
-    await expect(page.locator('.section.mon .cap-name')).toHaveText('Turkey Taco Skillet');
-    await expect(page.locator('.section.mon .cap-flag')).toHaveText('Preview');
-    await expect(page.locator('.section.bonus .cap-name')).toHaveText('Peanut Butter Cookies');
-    await page.locator('.section.mon .tile').click();
+    await expect(page.locator('#menu-jump')).toBeHidden();
+    await expect(page.locator('#status')).toHaveText('Pictures show up here as the cards are made.');
+    await expect(page.locator('.meal')).toHaveCount(4);
+    await expect(page.locator('.meal-slot')).toHaveText(['Breakfast', 'Monday', 'Friday', 'Bonus']);
+    await expect(page.locator('.meal-name')).toHaveText([
+      'Berry Yogurt Bowls',
+      'Turkey Taco Skillet',
+      'Beef Chili Bowls',
+      'Peanut Butter Cookies'
+    ]);
+    await expect(page.locator('.meal', { hasText: 'Turkey Taco Skillet' }).locator('.meal-detail')).toHaveText(
+      'with avocado & cheese'
+    );
+    await expect(page.locator('.meal', { hasText: 'Beef Chili Bowls' }).locator('.meal-detail')).toHaveText(
+      'with Avocado & Cheese'
+    );
+    await expect(page.locator('.meal-note')).toHaveCount(0);
+    await page.locator('.meal', { hasText: 'Turkey Taco Skillet' }).click();
+    await expect(page.locator('#viewer')).toBeHidden();
+
+    await page.locator('#week').selectOption('menu');
+    await expect(page).toHaveURL(/\/app\/menu$/);
+    await expect(page.locator('#week-prev')).toBeDisabled();
+    await expect(page.locator('#week-next')).toBeDisabled();
+    await expect(page.locator('.menu-plan h2')).toHaveText(['Nov 9-15', 'Oct 26-Nov 1']);
+    await expect(page.locator('.menu-plan').nth(0).locator('.meal')).toHaveCount(4);
+    await expect(page.locator('.menu-plan').nth(1).locator('.meal-name')).toHaveText([
+      'Chicken Fajita Bowls',
+      'Sheet-Pan Sausage'
+    ]);
+    await expect(page.locator('.menu-plan').nth(1).locator('.meal-thumb')).toHaveCount(1);
+    await expect(page.locator('.menu-plan').nth(0).locator('.plan-note')).toHaveText(
+      'Pictures show up as the cards are made.'
+    );
+    await expect(page.locator('.menu-plan').nth(1).locator('.meal-detail')).toHaveText('with peppers and onions');
+    await expect(page.locator('.menu-plan').nth(1).locator('.meal-note')).toHaveText('Picture coming');
+    await page.locator('.menu-plan').nth(1).locator('button.meal', { hasText: 'Chicken Fajita Bowls' }).click();
     await expect(page.locator('#viewer')).toBeVisible();
-    await expect(page.locator('#viewer-img')).toBeHidden();
-    await expect(page.locator('#viewer-pending')).toContainText('Turkey Taco Skillet');
-    await expect(page.locator('#viewer-pending')).toContainText('Recipe card not ready yet');
+    await expect(page.locator('#viewer-img')).toBeVisible();
+    await expect(page.locator('#viewer-caption')).toHaveText('Chicken Fajita Bowls');
     await page.keyboard.press('Escape');
     await expect(page.locator('#viewer')).toBeHidden();
+    await expect(page).toHaveURL(/\/app\/menu$/);
+    await page.goto('/app/menu');
+    await expect(page.locator('#week')).toHaveValue('menu');
+    await expect(page.locator('.menu-plan h2').first()).toHaveText('Nov 9-15');
   });
 
   test('the only week is the current one and both steps are disabled', async ({ page }) => {
     await page.goto('/app');
     await expect(page.locator('#week')).toHaveValue('2026-10-26 (Oct 26-Nov 1)');
     await expect(page.locator('.section.mon .tile .cap-name')).toHaveText('Chicken Fajita Bowls');
+    await expect(page.locator('#week option[value="menu"]')).toHaveCount(0);
+    await expect(page.locator('#menu-jump')).toBeHidden();
     await expect(page.locator('#week-prev')).toBeDisabled();
     await expect(page.locator('#week-next')).toBeDisabled();
   });

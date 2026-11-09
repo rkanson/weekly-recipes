@@ -160,6 +160,68 @@ test('a posted menu is stored for the preview week', async () => {
   });
 });
 
+test('a meal title can carry a side under the dish name', async () => {
+  await withServer(async (json) => {
+    const week = '2026-11-09 (Nov 9-15)';
+    const posted = await json('/api/menu', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        week,
+        meals: [
+          { slot: 'B1', title: 'Apple-Cinnamon Oatmeal Bowls' },
+          { slot: 'B2', title: 'Uncured Bacon & Hidden-Spinach Cheddar Plates with avocado and berries' },
+          { slot: 'L1', title: 'Leftover Chili Cheese Lettuce Cups' },
+          { slot: 'L2', title: 'Chicken Strip Salad Plates with carrots and cucumber' },
+          { slot: 'Mon', title: 'Garlic-Butter Sirloin Bites with Cassava Fries & Cucumber Sticks' },
+          { slot: 'Tue', title: 'Hidden-Spinach Turkey Meatloaf Muffins & Cucumber Sticks' },
+          { slot: 'Wed', title: 'Uncured Apple Chicken Sausage Skillet with Peppers & Onions over cauliflower rice' },
+          { slot: 'Thu', title: 'Cheesy Chicken & Cauliflower "Mac" Bake' },
+          { slot: 'Fri', title: 'Beef Chili Bowls with Avocado & Cheese' },
+          { slot: 'Sat', title: 'Crispy Almond Chicken Strips with Carrot–Cucumber Dippers & yogurt ranch' },
+          { slot: 'Sun', title: 'Slow-Cooker Turkey & Vegetable Soup' }
+        ]
+      })
+    });
+    assert.equal(posted.status, 200);
+    assert.deepEqual(posted.body.menus[0].files, [
+      'B1 - Apple-Cinnamon Oatmeal Bowls.png',
+      'B2 - Uncured Bacon & Hidden-Spinach Cheddar Plates.png',
+      'L1 - Leftover Chili Cheese Lettuce Cups.png',
+      'L2 - Chicken Strip Salad Plates.png',
+      'Mon - Garlic-Butter Sirloin Bites.png',
+      'Tue - Hidden-Spinach Turkey Meatloaf Muffins.png',
+      'Wed - Uncured Apple Chicken Sausage Skillet.png',
+      'Thu - Cheesy Chicken & Cauliflower "Mac" Bake.png',
+      'Fri - Beef Chili Bowls.png',
+      'Sat - Crispy Almond Chicken Strips.png',
+      'Sun - Slow-Cooker Turkey & Vegetable Soup.png'
+    ]);
+    assert.deepEqual(posted.body.menus[0].details, {
+      'B2 - Uncured Bacon & Hidden-Spinach Cheddar Plates.png': 'with avocado and berries',
+      'L2 - Chicken Strip Salad Plates.png': 'with carrots and cucumber',
+      'Mon - Garlic-Butter Sirloin Bites.png': 'with Cassava Fries & Cucumber Sticks',
+      'Tue - Hidden-Spinach Turkey Meatloaf Muffins.png': '& Cucumber Sticks',
+      'Wed - Uncured Apple Chicken Sausage Skillet.png': 'with Peppers & Onions over cauliflower rice',
+      'Fri - Beef Chili Bowls.png': 'with Avocado & Cheese',
+      'Sat - Crispy Almond Chicken Strips.png': 'with Carrot–Cucumber Dippers & yogurt ranch'
+    });
+
+    const explicit = await json('/api/menu', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        week,
+        meals: [{ slot: 'Sat', title: 'Crispy Almond Chicken Strips', detail: 'with yogurt ranch' }]
+      })
+    });
+    assert.deepEqual(explicit.body.menus[0].files, ['Sat - Crispy Almond Chicken Strips.png']);
+    assert.deepEqual(explicit.body.menus[0].details, {
+      'Sat - Crispy Almond Chicken Strips.png': 'with yogurt ranch'
+    });
+  });
+});
+
 test('mcp posts a preview menu and lists it back', async () => {
   await withServer(async (json) => {
     const week = '2026-11-09 (Nov 9-15)';

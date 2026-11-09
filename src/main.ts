@@ -1,9 +1,9 @@
-import { UNCOOKED } from './config';
+import { MENU, UNCOOKED } from './config';
 import { loadShowCooked, saveShowCooked } from './cooked';
 import { $ } from './dom';
 import { dirUrl, getListing } from './listing';
 import { loadPhotos } from './photos';
-import { bindOpenViewer, populateWeeks, renderUncooked, renderWeek, setStatus } from './render';
+import { bindOpenViewer, ensureMenuOption, populateWeeks, renderMenu, renderUncooked, renderWeek, setStatus } from './render';
 import { routeFromUrl } from './routing';
 import { openViewer } from './viewer';
 import { mergeMenuWeeks, parseWeeksFromListing } from './weeks';
@@ -32,6 +32,7 @@ function noteWeekChoice(): void {
 }
 
 function openRoute(): RouteTarget | null {
+  if (current.mode === 'menu') return { week: '', slug: null, menu: true };
   if (current.mode === 'uncooked') return { week: '', slug: null, uncooked: true };
   if (current.week) return { week: current.week, slug: null };
   return null;
@@ -57,7 +58,10 @@ function applyPostedMenus(menus: MenuWeek[]): void {
     if (selected && Array.from(weekSel.options).some((opt) => opt.value === selected)) weekSel.value = selected;
     return;
   }
-  if (current.mode === 'uncooked') renderUncooked(statusEl, sectionsEl);
+  ensureMenuOption(weekSel);
+  if (selected && Array.from(weekSel.options).some((opt) => opt.value === selected)) weekSel.value = selected;
+  if (current.mode === 'menu') renderMenu(statusEl, sectionsEl);
+  else if (current.mode === 'uncooked') renderUncooked(statusEl, sectionsEl);
   else if (current.week) renderWeek(current.week, statusEl, sectionsEl);
 }
 
@@ -100,11 +104,13 @@ function start(keepSelection: boolean): void {
 
   const url = dirUrl(null);
   const route: RouteTarget | null | 'from-url' =
-    keepSelection && current.mode === 'uncooked'
-      ? { week: '', slug: null, uncooked: true }
-      : keepSelection && current.week
-        ? { week: current.week, slug: null }
-        : 'from-url';
+    keepSelection && current.mode === 'menu'
+      ? { week: '', slug: null, menu: true }
+      : keepSelection && current.mode === 'uncooked'
+        ? { week: '', slug: null, uncooked: true }
+        : keepSelection && current.week
+          ? { week: current.week, slug: null }
+          : 'from-url';
   getListing(url, (items) => {
     if (weekChoiceEpoch !== epoch) return;
     applyWeeksFromListing(items, route);
@@ -116,9 +122,18 @@ function start(keepSelection: boolean): void {
 
 weekSel.addEventListener('change', () => {
   noteWeekChoice();
-  if (weekSel.value === UNCOOKED) renderUncooked(statusEl, sectionsEl);
+  if (weekSel.value === MENU) renderMenu(statusEl, sectionsEl);
+  else if (weekSel.value === UNCOOKED) renderUncooked(statusEl, sectionsEl);
   else renderWeek(weekSel.value, statusEl, sectionsEl);
   syncWeekNav(weekSel, current.weeks);
+  window.scrollTo(0, 0);
+});
+
+$('menu-jump').addEventListener('click', () => {
+  noteWeekChoice();
+  weekSel.value = MENU;
+  syncWeekNav(weekSel, current.weeks);
+  renderMenu(statusEl, sectionsEl);
   window.scrollTo(0, 0);
 });
 
@@ -152,7 +167,8 @@ function syncShowCookedButton(): void {
 showCookedBtn.addEventListener('click', () => {
   saveShowCooked(!loadShowCooked());
   syncShowCookedButton();
-  if (current.mode === 'uncooked') renderUncooked(statusEl, sectionsEl);
+  if (current.mode === 'menu') renderMenu(statusEl, sectionsEl);
+  else if (current.mode === 'uncooked') renderUncooked(statusEl, sectionsEl);
   else if (current.week) renderWeek(current.week, statusEl, sectionsEl);
 });
 

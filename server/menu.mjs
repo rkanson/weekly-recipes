@@ -19,28 +19,48 @@ function asFileName(raw) {
   return name + '.png';
 }
 
-function fileFromMeal(slot, title) {
-  if (typeof slot !== 'string' || typeof title !== 'string') return null;
-  const cleaned = title.replace(/\.(png|jpe?g)$/i, '').trim();
-  if (!slot.trim() || !cleaned || cleaned.length > 200 || /[\u0000\\/]/.test(cleaned)) return null;
-  const bl = /^([bl])(\d+)$/i.exec(slot.trim());
-  if (bl) return bl[1].toUpperCase() + bl[2] + ' - ' + cleaned + '.png';
-  if (/^bonus$/i.test(slot.trim())) return 'Bonus - ' + cleaned + '.png';
-  const day = /^(mon|tue|wed|thu|fri|sat|sun)/i.exec(slot.trim());
-  if (day) return DAY_FILE[day[1].toLowerCase()] + ' - ' + cleaned + '.png';
-  return null;
+/** Dish name, plus a side line from "with", "over", or a long title's trailing " & ". */
+export function splitMealTitle(title) {
+  const cleaned = String(title || '').replace(/\.(png|jpe?g)$/i, '').trim();
+  const lead = /^(.*?)\s+((?:with|over)\s+.+)$/i.exec(cleaned);
+  if (lead && lead[1].trim()) return { dish: lead[1].trim(), detail: lead[2].trim() };
+  const amp = /^(.*\S)\s+&\s+(\S.*)$/.exec(cleaned);
+  if (amp && amp[1].trim().split(/\s+/).length >= 4) return { dish: amp[1].trim(), detail: '& ' + amp[2].trim() };
+  return { dish: cleaned, detail: '' };
 }
 
-function dedupe(names) {
-  const seen = new Set();
-  const out = [];
-  for (const name of names) {
-    const key = name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(name);
+function cleanDetail(raw) {
+  if (typeof raw !== 'string') return '';
+  const detail = raw.trim();
+  if (!detail || detail.length > 200 || /[\u0000\\/]/.test(detail)) return null;
+  return detail;
+}
+
+function fileFromMeal(slot, title, explicitDetail) {
+  if (typeof slot !== 'string' || typeof title !== 'string') return null;
+  let dish = '';
+  let detail = '';
+  if (typeof explicitDetail === 'string' && explicitDetail.trim()) {
+    const explicit = cleanDetail(explicitDetail);
+    if (explicit == null) return null;
+    dish = title.replace(/\.(png|jpe?g)$/i, '').trim();
+    detail = explicit;
+  } else {
+    const parts = splitMealTitle(title);
+    dish = parts.dish;
+    detail = parts.detail;
   }
-  return out;
+  if (!slot.trim() || !dish || dish.length > 200 || /[\u0000\\/]/.test(dish)) return null;
+  const bl = /^([bl])(\d+)$/i.exec(slot.trim());
+  let name = null;
+  if (bl) name = bl[1].toUpperCase() + bl[2] + ' - ' + dish + '.png';
+  else if (/^bonus$/i.test(slot.trim())) name = 'Bonus - ' + dish + '.png';
+  else {
+    const day = /^(mon|tue|wed|thu|fri|sat|sun)/i.exec(slot.trim());
+    if (day) name = DAY_FILE[day[1].toLowerCase()] + ' - ' + dish + '.png';
+  }
+  if (!name) return null;
+  return { name, detail };
 }
 
 /**
@@ -53,24 +73,37 @@ export function normalizeMenu(body) {
   const week = body.week;
   if (typeof week !== 'string' || !WEEK_RE.test(week)) throw new Error('week is required');
   const names = [];
+  const details = {};
+  const seen = new Set();
+  const add = (name, detail) => {
+    const key = name.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      names.push(name);
+    }
+    const stored = names.find((file) => file.toLowerCase() === key);
+    if (detail && stored && !details[stored]) details[stored] = detail;
+  };
   if (Array.isArray(body.files)) {
     for (const item of body.files) {
       const name = asFileName(item);
       if (!name) throw new Error('file name is invalid');
-      names.push(name);
+      add(name, '');
     }
   }
   if (Array.isArray(body.meals)) {
     for (const item of body.meals) {
       if (!item || typeof item !== 'object') throw new Error('meal is invalid');
       const title = typeof item.title === 'string' ? item.title : item.name;
-      const name = fileFromMeal(item.slot, title);
-      if (!name) throw new Error('meal is invalid');
-      names.push(name);
+      const meal = fileFromMeal(item.slot, title, item.detail);
+      if (!meal) throw new Error('meal is invalid');
+      add(meal.name, meal.detail);
     }
   }
   if (!Array.isArray(body.files) && !Array.isArray(body.meals)) throw new Error('meals are required');
-  const files = dedupe(names);
+  const files = names;
   if (files.length > MAX_MEALS) throw new Error('too many meals');
-  return { week, files };
+  const menu = { week, files };
+  if (Object.keys(details).length) menu.details = details;
+  return menu;
 }

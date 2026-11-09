@@ -30,16 +30,20 @@ export interface RouteTarget {
   week: string;
   slug: string | null;
   uncooked?: boolean;
+  /** Posted meal plan from the API, across weeks. */
+  menu?: boolean;
 }
 
 export interface MenuWeek {
   week: string;
   /** Card filenames the bot will generate, such as `Mon - Turkey Tacos.png`. */
   files: string[];
+  /** Side line for a card filename, such as `with avocado and berries`. */
+  details?: Record<string, string>;
 }
 
 export interface ResumeState {
   week: string;
   slug?: string | null;
-  view?: 'uncooked';
+  view?: 'uncooked' | 'menu';
 }

@@ -7,7 +7,7 @@ export function loadResume(): ResumeState | null {
     if (!raw) return null;
     const data = JSON.parse(raw) as ResumeState;
     if (!data || typeof data.week !== 'string') return null;
-    if (data.view === 'uncooked') return data;
+    if (data.view === 'uncooked' || data.view === 'menu') return data;
     if (!data.week) return null;
     return data;
   } catch {

@@ -1,14 +1,14 @@
-import { APP, GROUPS, SLOT_PREFIX_RE, UNCOOKED, collator } from './config';
+import { APP, GROUPS, MENU, SLOT_PREFIX_RE, UNCOOKED, collator } from './config';
 import { cardSlug, cardSlugAliases, prettyName } from './cards';
 import { hideCookedItem, isCookedItem, setCookedChangeHandler } from './cooked';
 import { el } from './dom';
 import { dirUrl, fileUrl, getListing } from './listing';
-import { menuFilesFor, recipeImageNames, uncoveredMenuFiles } from './menu';
+import { imageForMenuFile, mealCopy, menuFilesFor, recipeImageNames, uncoveredMenuFiles } from './menu';
 import { cardBaseName, photoFor, setPhotosChangeHandler } from './photos';
 import { setUrl, weekPath } from './routing';
 import { loadResume, saveResume } from './resume';
 import { current } from './state';
-import type { ListingItem, RouteTarget, WeekInfo } from './types';
+import type { CardItem, ListingItem, RouteTarget, WeekInfo } from './types';
 import { defaultWeekIndex, weekLabel } from './weeks';
 import { syncWeekNav } from './week-nav';
 
@@ -77,6 +77,162 @@ function namesForWeek(week: string, items: ListingItem[]): { images: string[]; p
   return { images, previews: uncoveredMenuFiles(images, menuFilesFor(week, current.menus)) };
 }
 
+interface MealRow {
+  name: string;
+  menuFile: string;
+  dishFiles: string[];
+  slot: string;
+  preview: boolean;
+  imageName: string | null;
+}
+
+function mealRows(items: ListingItem[], files: string[]): MealRow[] {
+  const images = recipeImageNames(items);
+  const uncovered = new Set(uncoveredMenuFiles(images, files));
+  const rows: MealRow[] = [];
+  groupedFiles(files).forEach((bucket, gi) => {
+    bucket.forEach((entry) => {
+      const imageName = imageForMenuFile(entry.name, images);
+      const dishFiles =
+        imageName && entry.dishFiles.indexOf(imageName) < 0 ? entry.dishFiles.concat(imageName) : entry.dishFiles;
+      rows.push({
+        name: imageName || entry.name,
+        menuFile: entry.name,
+        dishFiles,
+        slot: GROUPS[gi].title,
+        preview: !imageName || uncovered.has(entry.name),
+        imageName
+      });
+    });
+  });
+  return rows;
+}
+
+/** Next posted week after the one on screen. That is the menu a phone has not opened yet. */
+function menuJumpTarget(openWeek: string | null): WeekInfo | null {
+  const open = openWeek ? current.weeks.find((w) => w.name === openWeek) : null;
+  const floor = open ? open.date : Date.now();
+  const upcoming = current.weeks
+    .filter((w) => w.name !== openWeek && w.date > floor && menuFilesFor(w.name, current.menus).length > 0)
+    .sort((a, b) => a.date - b.date);
+  return upcoming[0] || null;
+}
+
+function syncMenuJump(openWeek: string | null): void {
+  const btn = document.getElementById('menu-jump');
+  if (!btn) return;
+  const target = current.mode === 'menu' ? null : menuJumpTarget(openWeek);
+  const label = btn.querySelector('.menu-jump-label');
+  if (!target) {
+    btn.hidden = true;
+    return;
+  }
+  const text = weekLabel(target);
+  if (label) label.textContent = text;
+  btn.setAttribute('aria-label', 'Open the posted menu, ' + text);
+  btn.hidden = false;
+}
+
+function appendMeal(
+  plan: HTMLElement,
+  week: string,
+  row: MealRow,
+  items: ListingItem[],
+  seen: Record<string, number>,
+  note: boolean
+): void {
+  const shown = row.imageName || row.name;
+  const copy = mealCopy(row.menuFile, week, current.menus);
+  const caption = copy.name;
+  const item: CardItem = {
+    name: shown,
+    src: row.imageName ? fileUrl(week, row.imageName, mtimeFor(items, row.imageName)) : '',
+    caption,
+    slug: cardSlug(shown),
+    slugAliases: cardSlugAliases(shown),
+    week,
+    dishFiles: row.dishFiles,
+    preview: row.preview
+  };
+  const cooked = isCookedItem(item, week);
+  const interactive = !row.preview;
+  const btn = el(interactive ? 'button' : 'div', cooked ? 'meal cooked' : 'meal');
+  if (interactive && btn instanceof HTMLButtonElement) btn.type = 'button';
+  btn.appendChild(el('span', 'meal-slot', row.slot));
+  btn.appendChild(el('span', 'meal-name', caption));
+  if (copy.detail) btn.appendChild(el('span', 'meal-detail', copy.detail));
+  if (row.preview && note) btn.appendChild(el('span', 'meal-note', 'Picture coming'));
+  else if (cooked) btn.appendChild(el('span', 'meal-note', 'Cooked'));
+  if (interactive) {
+    let slug = item.slug;
+    const base = slug;
+    let k = 2;
+    while (seen[slug]) slug = base + '-' + k++;
+    seen[slug] = 1;
+    item.slug = slug;
+    const idx = current.images.length;
+    current.images.push(item);
+    if (row.imageName && item.src) {
+      const img = el('img', 'meal-thumb');
+      img.alt = '';
+      img.src = item.src;
+      img.addEventListener('error', () => {
+        img.remove();
+      });
+      btn.appendChild(img);
+    }
+    btn.addEventListener('click', () => openViewerFn(idx));
+  }
+  plan.appendChild(btn);
+}
+
+function paintPlans(
+  sectionsEl: HTMLElement,
+  blocks: { title: string | null; week: string; items: ListingItem[]; files: string[] }[],
+  statusEl: HTMLElement,
+  readyStatus: string,
+  emptyStatus: string,
+  pending: boolean
+): number {
+  current.images = [];
+  const frag = document.createDocumentFragment();
+  let hiddenCooked = 0;
+  let shown = 0;
+  blocks.forEach((block) => {
+    const seen: Record<string, number> = {};
+    const visible = mealRows(block.items, block.files).filter((row) => {
+      const probe: CardItem = {
+        name: row.name,
+        src: '',
+        caption: '',
+        slug: '',
+        slugAliases: [],
+        week: block.week,
+        dishFiles: row.dishFiles
+      };
+      if (!hideCookedItem(block.week, probe)) return true;
+      hiddenCooked++;
+      return false;
+    });
+    if (!visible.length) return;
+    shown += visible.length;
+    const mixed = visible.some((row) => !row.preview);
+    const sec = el('section', 'section menu-plan');
+    if (block.title) sec.appendChild(el('h2', undefined, block.title));
+    const plan = el('div', 'plan');
+    if (block.title && !mixed) plan.appendChild(el('p', 'plan-note', 'Pictures show up as the cards are made.'));
+    visible.forEach((row) => appendMeal(plan, block.week, row, block.items, seen, mixed && row.preview));
+    sec.appendChild(plan);
+    frag.appendChild(sec);
+  });
+  sectionsEl.replaceChildren(frag);
+  if (pending) setStatus(statusEl, shown ? '' : 'Loading menu…');
+  else if (shown) setStatus(statusEl, readyStatus);
+  else if (hiddenCooked) setStatus(statusEl, 'Every posted meal is marked cooked.');
+  else setStatus(statusEl, emptyStatus);
+  return shown;
+}
+
 function syncWeekPreviewMark(week: string, previewing: boolean): void {
   const sel = document.getElementById('week') as HTMLSelectElement | null;
   if (!sel) return;
@@ -123,10 +279,12 @@ function appendTile(
   let k = 2;
   while (seen[slug]) slug = base + '-' + k++;
   seen[slug] = 1;
+  const copy = preview ? mealCopy(name, week, current.menus) : null;
+  const label = copy ? copy.name : caption;
   const item = {
     name,
     src: preview ? '' : fileUrl(week, name, mtimeFor(items, name)),
-    caption,
+    caption: label,
     slug,
     slugAliases: cardSlugAliases(name),
     week,
@@ -139,7 +297,11 @@ function appendTile(
   if (isCookedItem(item, week)) tile.classList.add('cooked');
   if (preview) {
     tile.classList.add('preview');
-    tile.appendChild(el('span', 'preview-body', 'Card coming'));
+    const body = el('span', 'preview-body');
+    if (kicker) body.appendChild(el('span', 'cap-kicker', kicker));
+    body.appendChild(el('span', 'cap-name', label));
+    if (copy && copy.detail) body.appendChild(el('span', 'preview-detail', copy.detail));
+    tile.appendChild(body);
   } else {
     const img = el('img');
     img.loading = 'lazy';
@@ -160,9 +322,9 @@ function appendTile(
     tile.appendChild(img);
   }
   const cap = el('span', 'cap');
-  if (kicker) cap.appendChild(el('span', 'cap-kicker', kicker));
-  cap.appendChild(el('span', 'cap-name', caption));
-  if (preview) cap.appendChild(el('span', 'cap-flag', 'Preview'));
+  if (!preview && kicker) cap.appendChild(el('span', 'cap-kicker', kicker));
+  if (!preview) cap.appendChild(el('span', 'cap-name', caption));
+  if (preview) cap.appendChild(el('span', 'cap-flag', 'Picture coming'));
   if (isCookedItem(item, week)) cap.appendChild(el('span', 'cap-flag', 'Cooked'));
   tile.appendChild(cap);
   tile.addEventListener('click', () => openViewerFn(idx));
@@ -191,9 +353,25 @@ export function renderWeek(
     if (token !== current.token) return -1;
     latest = items;
     const listed = namesForWeek(week, items);
+    const posted = menuFilesFor(week, current.menus);
+    syncWeekPreviewMark(week, listed.previews.length > 0);
+    syncMenuJump(week);
+    if (posted.length && !listed.images.length) {
+      sectionsEl.classList.remove('board');
+      count = paintPlans(
+        sectionsEl,
+        [{ title: null, week, items, files: posted }],
+        statusEl,
+        'Pictures show up here as the cards are made.',
+        'No meals posted for this week.',
+        false
+      );
+      afterPaint?.(count);
+      return count;
+    }
+    sectionsEl.classList.add('board');
     const previewNames = new Set(listed.previews);
     const sections = groupedFiles(listed.images.concat(listed.previews));
-    syncWeekPreviewMark(week, listed.previews.length > 0);
 
       current.images = [];
       const seen: Record<string, number> = {};
@@ -242,7 +420,7 @@ export function renderWeek(
         statusEl,
         count
           ? previewCount === count
-            ? 'Preview. Recipe cards are not in yet.'
+            ? 'Pictures show up here as the cards are made.'
             : ''
           : hiddenCooked
             ? 'All recipes this week are marked cooked.'
@@ -349,12 +527,89 @@ export function renderUncooked(
     });
     sectionsEl.replaceChildren(frag);
     const count = current.images.length;
+    syncMenuJump(null);
     if (pending > 0) setStatus(statusEl, count ? '' : 'Loading uncooked recipes…');
     else if (count) setStatus(statusEl, '');
     else if (failed === weeks.length) {
       setStatus(statusEl, 'Could not load recipes. Pull to refresh.', true);
     } else if (hiddenCooked) setStatus(statusEl, 'Every recipe is marked cooked.');
     else setStatus(statusEl, 'No uncooked recipes.');
+    afterPaint?.(count);
+    return count;
+  };
+
+  setPhotosChangeHandler(() => {
+    if (token !== current.token) return;
+    paint();
+  });
+  setCookedChangeHandler(() => {
+    if (token !== current.token) return;
+    paint();
+  });
+
+  if (!weeks.length) {
+    pending = 0;
+    paint();
+    return Promise.resolve(0);
+  }
+
+  return Promise.all(
+    weeks.map((week) =>
+      getListing(dirUrl(week.name), (items) => {
+        if (token !== current.token) return;
+        loaded.set(week.name, items);
+        paint();
+      })
+        .catch(() => {
+          if (menuFilesFor(week.name, current.menus).length) loaded.set(week.name, []);
+          else failed++;
+        })
+        .finally(() => {
+          pending--;
+          if (token === current.token) paint();
+        })
+    )
+  ).then(() => (token === current.token ? current.images.length : -1));
+}
+
+export function renderMenu(
+  statusEl: HTMLElement,
+  sectionsEl: HTMLElement,
+  afterPaint?: (count: number) => void
+): Promise<number> {
+  const token = ++current.token;
+  current.mode = 'menu';
+  current.week = null;
+  sectionsEl.classList.remove('board');
+  sectionsEl.replaceChildren();
+  setStatus(statusEl, 'Loading menu…');
+  setUrl(APP + MENU, false);
+  saveResume({ week: '', view: 'menu', slug: null });
+  syncMenuJump(null);
+
+  const weeks = current.weeks.filter((week) => menuFilesFor(week.name, current.menus).length > 0);
+  const loaded = new Map<string, ListingItem[]>();
+  let pending = weeks.length;
+  let failed = 0;
+
+  const paint = (): number => {
+    if (token !== current.token) return -1;
+    const blocks = weeks
+      .filter((week) => loaded.has(week.name))
+      .map((week) => ({
+        title: weekLabel(week),
+        week: week.name,
+        items: loaded.get(week.name) || [],
+        files: menuFilesFor(week.name, current.menus)
+      }));
+    const count = paintPlans(
+      sectionsEl,
+      blocks,
+      statusEl,
+      '',
+      failed === weeks.length && weeks.length ? 'Could not load the menu. Pull to refresh.' : 'No menu posted.',
+      pending > 0
+    );
     afterPaint?.(count);
     return count;
   };
@@ -422,6 +677,18 @@ export function openSlug(slug: string, push?: boolean): boolean {
   return false;
 }
 
+export function ensureMenuOption(weekSel: HTMLSelectElement): void {
+  const show = current.mode === 'menu' || current.menus.some((menu) => menu.files.length > 0);
+  const existing = Array.from(weekSel.options).find((opt) => opt.value === MENU);
+  if (show && !existing) {
+    const opt = el('option', undefined, 'Menu');
+    opt.value = MENU;
+    const first = weekSel.options[0];
+    if (first) weekSel.insertBefore(opt, first);
+    else weekSel.appendChild(opt);
+  } else if (!show && existing) existing.remove();
+}
+
 export function populateWeeks(
   weeks: WeekInfo[],
   weekSel: HTMLSelectElement,
@@ -432,17 +699,25 @@ export function populateWeeks(
 ): void {
   current.weeks = weeks;
   let activeRoute = route;
-  let wanted = activeRoute?.uncooked ? null : (activeRoute?.week ?? null);
+  let wanted = activeRoute?.uncooked || activeRoute?.menu ? null : (activeRoute?.week ?? null);
   const resume = loadResume();
-  if (!activeRoute && resume?.view === 'uncooked') {
+  if (!activeRoute && resume?.view === 'menu') {
+    activeRoute = { week: resume.week, slug: resume.slug ?? null, menu: true };
+  } else if (!activeRoute && resume?.view === 'uncooked') {
     activeRoute = { week: resume.week, slug: resume.slug ?? null, uncooked: true };
   }
-  if (!wanted && !activeRoute?.uncooked && resume?.week && weeks.some((w) => w.name === resume.week)) {
+  if (!wanted && !activeRoute?.uncooked && !activeRoute?.menu && resume?.week && weeks.some((w) => w.name === resume.week)) {
     wanted = resume.week;
     if (!activeRoute && resume.slug) activeRoute = { week: resume.week, slug: resume.slug };
   }
 
   weekSel.replaceChildren();
+  const postedAny = current.menus.some((menu) => menu.files.length > 0);
+  if (postedAny || activeRoute?.menu) {
+    const menu = el('option', undefined, 'Menu');
+    menu.value = MENU;
+    weekSel.appendChild(menu);
+  }
   const all = el('option', undefined, 'All uncooked');
   all.value = UNCOOKED;
   weekSel.appendChild(all);
@@ -463,6 +738,19 @@ export function populateWeeks(
     weekSel.appendChild(el('option', undefined, 'No weeks yet'));
     sectionsEl.replaceChildren();
     setStatus(statusEl, 'No week folders found yet.');
+    return;
+  }
+  if (activeRoute?.menu) {
+    weekSel.value = MENU;
+    syncWeekNav(weekSel, weeks);
+    syncMenuJump(null);
+    let opened = false;
+    const slug = activeRoute.slug;
+    const fromWeek = activeRoute.week;
+    const pushCard = !!slug && !urlHasCardSlug(slug);
+    renderMenu(statusEl, sectionsEl, (count) => {
+      if (!opened && slug && fromWeek && count > 0) opened = openInWeek(fromWeek, slug, pushCard);
+    });
     return;
   }
   if (activeRoute?.uncooked) {

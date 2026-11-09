@@ -22,7 +22,7 @@ The week name is the folder name the card images will use:
 2026-11-09 (Nov 9-15)
 ```
 
-Each meal is a slot plus a title. The title is the dish name in the card filename, not a description.
+Each meal is a slot plus a title. The title's dish name is the card filename. A side can sit in the title after `with` or `over`, or after `&` when the dish name is already a few words. That side is shown under the dish and is not part of the filename. `detail` is the same line when the title should stay the dish name only.
 
 | Slot | Card filename the bot will create |
 | --- | --- |
@@ -33,7 +33,7 @@ Each meal is a slot plus a title. The title is the dish name in the card filenam
 
 `files` can be those filenames instead of `meals`. An empty `meals` list removes the preview for that week. Card images already in the folder are left alone.
 
-The viewer adds a **Preview** week as soon as the list is stored, even when the week folder does not exist yet. When a card image with the same dish name arrives, that tile becomes the picture. A different filename leaves the preview tile up next to the real card.
+The viewer adds a **Preview** week as soon as the list is stored, even when the week folder does not exist yet. **Menu** in the week picker, and `/app/menu`, lists every posted meal. On an earlier week, a card under the header names the next posted week. When a card image with the same dish name arrives, that row opens the picture. A different filename leaves the preview row up next to the real card.
 
 ## One week, either door
 
@@ -160,7 +160,7 @@ curl -X PUT https://recipes.example.com/api/menu \
 A typical grocery-bot run mixes them. Order does not matter. The last successful write for a week is the one the phones show.
 
 1. `list_preview_menus`. If this week is already posted, stop.
-2. `post_week_menu` with the approved meals. Phones show **Nov 9-15 · Preview** on the next refresh.
+2. `post_week_menu` with the approved meals. Phones show **Menu · Nov 9-15** on the next refresh, and **Nov 9-15 · Preview** in the week picker.
 3. `GET /api/state` from the card builder, which is not an MCP client. Build only the filenames in `menus[].files`.
 4. Write those PNG files into the week folder on Drive. The viewer swaps each matching tile from text to the card. No second post is required.
 5. If a title changed after the cards were named, `clear_week_menu` or `PUT /api/menu` with `"meals": []` drops the stale preview. Leaving the list in place is fine when the filenames match.

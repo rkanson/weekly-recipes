@@ -26,7 +26,9 @@ Those marks are stored in one SQLite database for the household. Marking a recip
 
 ### Upcoming week preview
 
-The grocery bot can post next week's recipes before the card pictures exist. That week shows up in the week menu with **Preview** on it. Each meal is a text tile until a card image with the same name is in the week folder; then the picture replaces the tile.
+The grocery bot can post next week's recipes before the card pictures exist. **Menu** in the week picker lists every posted meal, newest week first. Open it at `/app/menu`. A meal that already has a card opens that card. The others say the picture is still coming. On an earlier week, a **Menu** card under the header names the next posted week and opens that list.
+
+That week also shows up in the week picker with **Preview** on it. Before any card pictures are in the folder, the week is the same meal list. A meal without a picture yet is a short tile with the dish name. When the card image arrives, the picture replaces that tile.
 
 Posting again replaces that week. An empty meal list removes it. The site is already behind Cloudflare Access, so the bot sends its service token on the request. This app does not check the token itself.
 
@@ -49,7 +51,7 @@ Content-Type: application/json
 }
 ```
 
-Slots are `B1`/`B2`, `L1`/`L2`, `Mon` through `Sun`, and `Bonus`. Titles have to match the card file names the bot will generate (`Mon - Turkey Tacos.png`). `files` can be those filenames instead of `meals`. `POST /api/menu` does the same thing.
+Slots are `B1`/`B2`, `L1`/`L2`, `Mon` through `Sun`, and `Bonus`. The dish name is the card filename (`Mon - Turkey Tacos.png`). A side written after `with` or `over`, or after `&` once the dish name is already a few words, stays on the menu under the dish and is left off the filename (`Beef Chili Bowls with Avocado & Cheese` is the card `Fri - Beef Chili Bowls.png` and the line `with Avocado & Cheese`). `detail` is that same line when you want the title to stay the dish name. `files` can be those filenames instead of `meals`. `POST /api/menu` does the same thing.
 
 The same actions are available over MCP at `https://recipes.example.com/api/mcp` (stateless streamable HTTP). Point the bot at that URL and send the Cloudflare Access service token on every request. Tools:
 

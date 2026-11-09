@@ -1,4 +1,4 @@
-import { APP, UNCOOKED } from './config';
+import { APP, MENU, UNCOOKED } from './config';
 import { isCookedItem, onCookedChange, toggleCookedFiles } from './cooked';
 import { routeFromUrl, setUrl, weekPath } from './routing';
 import { saveResume } from './resume';
@@ -178,6 +178,7 @@ function show(i: number): void {
   const wp = weekPath(week);
   if (!viewer.hidden && wp) setUrl(wp + '/' + it.slug, false);
   if (current.mode === 'uncooked') saveResume({ week: week || '', view: 'uncooked', slug: it.slug });
+  else if (current.mode === 'menu') saveResume({ week: week || '', view: 'menu', slug: it.slug });
   else if (week) saveResume({ week, slug: it.slug });
   btnPrev.disabled = idx === 0;
   btnNext.disabled = idx === current.images.length - 1;
@@ -222,17 +223,25 @@ export function closeViewer(fromPop?: boolean): void {
   if (pushed && !fromPop) {
     pushed = false;
     history.back();
-  } else if (!fromPop) setUrl(current.mode === 'uncooked' ? APP + UNCOOKED : weekPath(current.week), false);
+  } else if (!fromPop) setUrl(listPath(), false);
   pushed = false;
   if (current.mode === 'uncooked') saveResume({ week: '', view: 'uncooked', slug: null });
+  else if (current.mode === 'menu') saveResume({ week: '', view: 'menu', slug: null });
   else if (current.week) saveResume({ week: current.week, slug: null });
+}
+
+function listPath(): string | null {
+  if (current.mode === 'uncooked') return APP + UNCOOKED;
+  if (current.mode === 'menu') return APP + MENU;
+  return weekPath(current.week);
 }
 
 function onPopState(): void {
   const r = routeFromUrl();
-  if (!r || r.uncooked || !r.slug) closeViewer(true);
-  if (!r || r.uncooked) return;
-  if (current.mode === 'uncooked') {
+  const listMode = current.mode === 'uncooked' || current.mode === 'menu';
+  if (!r || r.uncooked || r.menu || !r.slug) closeViewer(true);
+  if (!r || r.uncooked || r.menu) return;
+  if (listMode) {
     if (r.slug && viewer.hidden) openInWeek(r.week, r.slug, false);
     return;
   }
