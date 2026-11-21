@@ -5,6 +5,9 @@ const IOS_NOTE =
 const BLOCKED_NOTE = 'Notifications are blocked for Recipes. Enable them in Settings, then tap Notify again.';
 const FAIL_NOTE = "Couldn't turn on notifications. Sign in if Recipes asks you to, then try again.";
 const SAVE_NOTE = "Recipes couldn't save this device. Open the app again after you sign in.";
+const SERVER_NOTE = "Notifications aren't turned on for this Recipes server.";
+const MISSING_NOTE =
+  "This browser isn't offering notifications. On an iPhone, remove the icon and add Recipes to the Home Screen again (iOS 16.4 or later).";
 
 function isIos(): boolean {
   const ua = navigator.userAgent;
@@ -105,14 +108,99 @@ function subscriptionBody(sub: PushSubscription): { endpoint: string; keys: { p2
   return { endpoint: json.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
 }
 
-export function initNotifications(button: HTMLButtonElement, note: HTMLElement): void {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
-  void start(button, note);
+function supportLine(): string {
+  let pushOnRegistration = false;
+  try {
+    pushOnRegistration =
+      typeof ServiceWorkerRegistration !== 'undefined' && 'pushManager' in ServiceWorkerRegistration.prototype;
+  } catch {
+    pushOnRegistration = false;
+  }
+  return (
+    'serviceWorker=' +
+    ('serviceWorker' in navigator) +
+    ' Notification=' +
+    typeof Notification +
+    ' PushManager=' +
+    typeof PushManager +
+    ' registrationPush=' +
+    pushOnRegistration +
+    ' ios=' +
+    isIos() +
+    ' standalone=' +
+    isStandalone()
+  );
 }
 
-async function start(button: HTMLButtonElement, note: HTMLElement): Promise<void> {
+let registrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+
+/** Register the worker that controls /app/ now. Do not wait for window load. */
+export function registerAppServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (registrationPromise) return registrationPromise;
+  if (!('serviceWorker' in navigator)) {
+    console.warn('recipes notifications: no service worker. ' + supportLine());
+    registrationPromise = Promise.resolve(null);
+    return registrationPromise;
+  }
+  registrationPromise = navigator.serviceWorker
+    .register('/app/sw.js', { scope: '/app/' })
+    .catch((err) => {
+      console.warn('recipes notifications: /app/sw.js failed', err);
+      return navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    })
+    .then((reg) => {
+      console.info('recipes notifications: service worker ' + reg.scope);
+      return reg;
+    })
+    .catch((err) => {
+      console.warn('recipes notifications: service worker registration failed', err);
+      return null;
+    });
+  return registrationPromise;
+}
+
+function keepNote(button: HTMLButtonElement, note: HTMLElement, text: string): void {
+  showNote(note, text);
+  button.addEventListener('click', () => showNote(note, text));
+}
+
+export function initNotifications(
+  button: HTMLButtonElement,
+  note: HTMLElement,
+  ready: Promise<ServiceWorkerRegistration | null> = registerAppServiceWorker()
+): void {
+  // WebKit on iPhone does not put PushManager or Notification on window
+  // (`'PushManager' in window` is false and typeof is "undefined") unless the
+  // page is an installed Home Screen app. Returning here hid the button and
+  // skipped the vapid request entirely.
+  render(button, 'off');
+  console.info('recipes notifications ' + supportLine());
+  if (isIos() && !isStandalone()) {
+    console.warn('recipes notifications: iPhone is not a Home Screen app. ' + supportLine());
+    keepNote(button, note, IOS_NOTE);
+    return;
+  }
+  void start(button, note, ready);
+}
+
+async function start(
+  button: HTMLButtonElement,
+  note: HTMLElement,
+  ready: Promise<ServiceWorkerRegistration | null>
+): Promise<void> {
   const loadedKey = await loadPublicKey();
-  if (!loadedKey) return;
+  await ready;
+  console.info('recipes notifications after worker ' + supportLine());
+  if (!loadedKey) {
+    console.warn('recipes notifications: server has no VAPID key');
+    keepNote(button, note, SERVER_NOTE);
+    return;
+  }
+  if (typeof Notification !== 'function') {
+    console.warn('recipes notifications: Notification is missing. ' + supportLine());
+    keepNote(button, note, MISSING_NOTE);
+    return;
+  }
   const publicKey: string = loadedKey;
 
   let mode: Mode = 'off';

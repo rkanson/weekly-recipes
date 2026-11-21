@@ -4,12 +4,17 @@ const PUBLIC_KEY = 'BPwo7YZ2AUZb_QlS2HS2c0CIxxRpbE98Yh0oAJNROVrYqJQgVhBG1u59plsK
 
 const EMPTY_STATE = JSON.stringify({ cooked: [], showCooked: null, menus: [] });
 
-test('the notify control stays hidden when push is off', async ({ page }) => {
+test('the notify control explains when the server has no push key', async ({ page }) => {
+  const paths: string[] = [];
+  page.context().on('request', (req) => paths.push(new URL(req.url()).pathname));
   const vapid = page.waitForResponse((res) => res.url().includes('/api/push/vapid'));
-  await page.goto('/app');
+  await page.goto('/app/');
   await vapid;
+  await expect.poll(() => paths.includes('/app/sw.js')).toBe(true);
   await expect(page.locator('#show-cooked')).toBeVisible();
-  await expect(page.locator('#notify')).toBeHidden();
+  await expect(page.locator('#notify')).toBeVisible();
+  await expect(page.locator('#notify')).toHaveText('Notify');
+  await expect(page.locator('#notify-note')).toContainText("aren't turned on");
 });
 
 test('Notify subscribes from the tap and sends the access cookie', async ({ page }) => {
@@ -77,7 +82,7 @@ test('Notify subscribes from the tap and sends the access cookie', async ({ page
   });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/app');
+  await page.goto('/app/');
   const notify = page.locator('#notify');
   await expect(notify).toBeVisible();
   await expect(notify).toHaveText('Notify');
@@ -138,7 +143,7 @@ test.describe('iPhone Safari', () => {
       await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/app');
+    await page.goto('/app/');
     await expect(page.locator('#notify')).toBeVisible();
     await page.locator('#notify').click();
     await expect(page.locator('#notify-note')).toContainText('Home Screen');
@@ -146,4 +151,59 @@ test.describe('iPhone Safari', () => {
     await expect(page.locator('#notify')).toHaveText('Notify');
     expect(subscribed).toBe(false);
   });
+});
+
+test('an installed iPhone still asks for the key when WebKit hides PushManager', async ({ page }) => {
+  const logs: string[] = [];
+  page.on('console', (msg) => logs.push(msg.text()));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true });
+    const orig = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      if (String(query).includes('display-mode')) {
+        const matches = String(query).includes('standalone');
+        return {
+          matches,
+          media: String(query),
+          onchange: null,
+          addListener() {},
+          removeListener() {},
+          addEventListener() {},
+          removeEventListener() {},
+          dispatchEvent() {
+            return false;
+          }
+        } as MediaQueryList;
+      }
+      return orig(query);
+    };
+    Object.defineProperty(window, 'Notification', { configurable: true, get: () => undefined });
+    Object.defineProperty(window, 'PushManager', { configurable: true, get: () => undefined });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/push/vapid') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ publicKey: PUBLIC_KEY })
+      });
+      return;
+    }
+    if (path === '/api/state' || path === '/api/cooked/union') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: EMPTY_STATE });
+      return;
+    }
+    await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+  });
+  const paths: string[] = [];
+  page.context().on('request', (req) => paths.push(new URL(req.url()).pathname));
+  const vapid = page.waitForRequest((req) => req.url().includes('/api/push/vapid'));
+  await page.goto('/app/', { waitUntil: 'domcontentloaded' });
+  await vapid;
+  await expect.poll(() => paths.includes('/app/sw.js')).toBe(true);
+  await expect(page.locator('#notify')).toBeVisible();
+  await expect(page.locator('#notify-note')).toContainText('Home Screen');
+  expect(logs.some((line) => line.includes('recipes notifications'))).toBe(true);
 });

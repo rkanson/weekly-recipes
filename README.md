@@ -75,7 +75,9 @@ The same actions are available over MCP at `https://recipes.example.com/api/mcp`
 
 ### Menu notifications
 
-**Notify** in the header turns Web Push on or off for this device. The permission prompt comes from that tap. On an iPhone, Recipes has to be the Home Screen app (iOS 16.4 or later); a Safari tab cannot subscribe, and the button says so.
+**Notify** in the header turns Web Push on or off for this device. The permission prompt comes from that tap. The button stays visible when push cannot be turned on, and the page says why. On an iPhone, Recipes has to be the Home Screen app (iOS 16.4 or later); a Safari tab cannot subscribe, and the button says so.
+
+The installed app opens `/app/`. Its service worker is `/app/sw.js` with that same scope, which is the manifest scope. After this update, delete the Home Screen icon and add Recipes again so the iPhone uses the new start URL.
 
 The notification's title is the week name, for example **Nov 9-15**. Tapping it opens that week (`/app/2026-11-09`).
 
@@ -93,6 +95,8 @@ The page calls these on the same origin, with cookies (`credentials: 'same-origi
 - `GET /api/push/vapid`
 - `POST /api/push/subscribe`
 - `POST /api/push/unsubscribe`
+
+The service worker script `/app/sw.js` is fetched the same way. A service worker cannot follow an Access login redirect. A browser that already has the Access cookie can load it. No bypass is required for that.
 
 nginx already proxies `/api/` to `recipes-db` and forwards that cookie. No new hostname, no CORS change, and no Access bypass. Do not publish `/api/push` around Access. Family phones are already signed in. The grocery bot does not call these routes.
 
@@ -189,7 +193,7 @@ volumes:
   - /path/to/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 ```
 
-Start from [`docker/nginx.conf`](docker/nginx.conf) (recipe root is `/recipes`, not `/usr/share/nginx/html`). Serve `sw.js` at `/sw.js` (site scope) as well as under `/app/` if you use a custom config, so offline recipe images work. Keep the `/api/` proxy to `recipes-db:8081` or cooked marks stay on each phone.
+Start from [`docker/nginx.conf`](docker/nginx.conf) (recipe root is `/recipes`, not `/usr/share/nginx/html`). Serve the app at `/app/` and redirect `/app` there. Serve `sw.js` at `/app/sw.js` as well as `/sw.js` if you use a custom config, so the Home Screen app and offline recipe images work. Keep the `/api/` proxy to `recipes-db:8081` or cooked marks stay on each phone.
 
 ## Development
 

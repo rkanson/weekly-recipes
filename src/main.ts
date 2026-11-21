@@ -16,7 +16,7 @@ import { current } from './state';
 import { syncWeekNav } from './week-nav';
 import type { ListingItem, MenuWeek, RouteTarget, WeekInfo } from './types';
 import { openSlug } from './render';
-import { initNotifications } from './notify';
+import { initNotifications, registerAppServiceWorker } from './notify';
 
 const weekSel = $('week') as HTMLSelectElement;
 const statusEl = $('status');
@@ -173,15 +173,8 @@ showCookedBtn.addEventListener('click', () => {
   else if (current.week) renderWeek(current.week, statusEl, sectionsEl);
 });
 
-initNotifications($('notify') as HTMLButtonElement, $('notify-note'));
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
-      navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {});
-    });
-  });
-}
+const serviceWorkerReady = registerAppServiceWorker();
+initNotifications($('notify') as HTMLButtonElement, $('notify-note'), serviceWorkerReady);
 
 void initStoreSync({ onApplied: syncShowCookedButton, onMenus: applyPostedMenus }).finally(() => {
   syncShowCookedButton();

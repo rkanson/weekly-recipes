@@ -58,7 +58,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (path === '/app' || path === '/app/') {
+  if (path === '/app') {
+    res.writeHead(301, { Location: '/app/' });
+    res.end();
+    return;
+  }
+  if (path === '/app/') {
     return send(res, 200, readFileSync(join(root, 'index.html')), 'text/html; charset=utf-8');
   }
 
