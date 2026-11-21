@@ -16,6 +16,7 @@ import { current } from './state';
 import { syncWeekNav } from './week-nav';
 import type { ListingItem, MenuWeek, RouteTarget, WeekInfo } from './types';
 import { openSlug } from './render';
+import { initNotifications } from './notify';
 
 const weekSel = $('week') as HTMLSelectElement;
 const statusEl = $('status');
@@ -171,6 +172,8 @@ showCookedBtn.addEventListener('click', () => {
   else if (current.mode === 'uncooked') renderUncooked(statusEl, sectionsEl);
   else if (current.week) renderWeek(current.week, statusEl, sectionsEl);
 });
+
+initNotifications($('notify') as HTMLButtonElement, $('notify-note'));
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

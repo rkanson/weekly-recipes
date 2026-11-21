@@ -1,5 +1,5 @@
 /* App shell + recipe images (scope /). Bump CACHE when static assets change materially. */
-var CACHE = 'recipes-app-7';
+var CACHE = 'recipes-app-8';
 var IMAGE_CACHE = 'recipes-images-v2';
 var SHELL = [
   '/app/index.html',
@@ -109,6 +109,52 @@ function cacheFirst(req) {
       }
       return res;
     });
+  });
+}
+
+self.addEventListener('push', function (event) {
+  var data = {};
+  if (event.data) {
+    try {
+      data = event.data.json();
+    } catch (e) {
+      data = { title: 'New menu', body: 'New weekly menu' };
+    }
+  }
+  var title = data.title || 'New menu';
+  var path = data.url || '/app/menu';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: data.body || 'New weekly menu',
+    icon: '/app/icon-192.png',
+    badge: '/app/icon-192.png',
+    tag: data.tag || 'menu',
+    data: { url: path }
+  }));
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var path = (event.notification.data && event.notification.data.url) || '/app/menu';
+  var target = new URL(path, self.location.origin).href;
+  event.waitUntil(openMenu(target));
+});
+
+function openMenu(target) {
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (windowClients) {
+    var existing = null;
+    for (var i = 0; i < windowClients.length; i++) {
+      if (windowClients[i].url.indexOf(self.location.origin) === 0) {
+        existing = windowClients[i];
+        break;
+      }
+    }
+    if (existing && typeof existing.navigate === 'function') {
+      return existing.navigate(target).then(function (client) {
+        return client && client.focus ? client.focus() : existing.focus();
+      });
+    }
+    if (self.clients.openWindow) return self.clients.openWindow(target);
+    if (existing && existing.focus) return existing.focus();
   });
 }
 

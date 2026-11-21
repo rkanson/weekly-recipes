@@ -105,6 +105,12 @@ body {
 .icon-btn:active, .text-btn:active { background: rgba(255, 255, 255, .35); }
 .text-btn.on { background: var(--accent); color: var(--on-accent); }
 .text-btn.on:active { background: #f2d48a; }
+.notify-note {
+  margin: 12px 4px 0; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card); color: var(--ink);
+  text-align: center; font-size: .9rem;
+}
 .tile.cooked .cap-name {
   text-decoration: line-through;
   text-decoration-thickness: 2px;

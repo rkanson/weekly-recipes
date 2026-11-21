@@ -30,7 +30,7 @@ services:
       - dockflare.hostname=recipes.example.com
       - dockflare.service=http://192.0.2.10:8095
 
-  # Cooked marks and the show-cooked preference. Keep this service name:
+  # Cooked marks, posted menus, and push subscriptions. Keep this service name:
   # the viewer image proxies /api/ to http://recipes-db:8081.
   recipes-db:
     image: ghcr.io/rkanson/recipes-viewer:db
@@ -40,6 +40,15 @@ services:
     environment:
       DATA_PATH: /data/recipes.sqlite
       PORT: "8081"
+      # Web Push. Generate a key pair with `npm run vapid` and put it in `.env`
+      # next to this file. Empty keys leave notifications off.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:you@example.com}
+      # Same Recipes mirror the viewer serves, read-only. A new week folder
+      # is announced when it first contains a recipe image.
+      RECIPES_ROOT: /recipes
+      # MENU_POLL_MS: "60000"
     tmpfs:
       - /tmp
     security_opt:
@@ -48,6 +57,7 @@ services:
       - ALL
     volumes:
       - recipes-db:/data
+      - /path/to/Recipes:/recipes:ro
     labels:
       - com.centurylinklabs.watchtower.enable=false
 

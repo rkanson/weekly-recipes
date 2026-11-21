@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test server/persist.test.mjs && playwright test",
+    "test": "npm run build && node --test server/persist.test.mjs server/push.test.mjs && playwright test",
+    "vapid": "node scripts/vapid.mjs",
     "test:ui": "playwright test --ui"
   },
   "devDependencies": {
@@ -13,5 +14,8 @@
     "@types/node": "^22.13.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.3"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
   }
 }

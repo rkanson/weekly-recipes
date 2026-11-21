@@ -1,4 +1,5 @@
 import { readState, setMenu } from './db.mjs';
+import { publishMenu } from './push.mjs';
 
 const PROTOCOL = '2025-03-26';
 const SUPPORTED = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
@@ -97,7 +98,7 @@ function summarize(week, menu) {
   );
 }
 
-function callTool(db, name, args) {
+async function callTool(db, name, args, push) {
   const input = args && typeof args === 'object' ? args : {};
   if (name === 'list_preview_menus') {
     const menus = readState(db).menus;
@@ -109,7 +110,7 @@ function callTool(db, name, args) {
     return toolText(summarize(input.week, still || { files: [] }));
   }
   if (name === 'post_week_menu') {
-    const state = setMenu(db, input);
+    const state = await publishMenu(db, input, push);
     const saved = state.menus.find((menu) => menu.week === input.week);
     return toolText(summarize(input.week, saved || { files: [] }));
   }
@@ -117,7 +118,7 @@ function callTool(db, name, args) {
 }
 
 /** One JSON-RPC message for the stateless MCP endpoint. Notifications return status 202. */
-export function handleMcpMessage(db, message) {
+export async function handleMcpMessage(db, message, push) {
   if (!message || typeof message !== 'object' || Array.isArray(message)) {
     return rpcError(null, -32600, 'invalid request');
   }
@@ -144,7 +145,7 @@ export function handleMcpMessage(db, message) {
     const name = params && params.name;
     const args = params && params.arguments;
     try {
-      return rpcResult(id, callTool(db, name, args));
+      return rpcResult(id, await callTool(db, name, args, push));
     } catch (err) {
       const messageText = err instanceof Error ? err.message : 'bad request';
       return rpcResult(id, toolText(messageText, true));

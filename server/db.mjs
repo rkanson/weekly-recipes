@@ -28,6 +28,17 @@ export function openDb(path) {
       files TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS push_subscription (
+      endpoint TEXT PRIMARY KEY,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS announced_menu (
+      week TEXT PRIMARY KEY,
+      announced_at TEXT NOT NULL
+    );
   `);
   return db;
 }

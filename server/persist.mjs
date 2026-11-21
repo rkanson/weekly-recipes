@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { openDb, readState, setCooked, setMenu, setShowCooked, unionCooked } from './db.mjs';
+import { openDb, readState, setCooked, setShowCooked, unionCooked } from './db.mjs';
 import { handleMcpMessage, writeMcp } from './mcp.mjs';
+import { createPush, publishMenu } from './push.mjs';
 
 function send(res, status, body) {
   const payload = body == null ? '' : JSON.stringify(body);
@@ -41,7 +42,14 @@ function readJson(req) {
   });
 }
 
-export function createPersistServer(db) {
+export function pollInterval(raw) {
+  const value = Number(raw == null ? process.env.MENU_POLL_MS || 60000 : raw);
+  if (!Number.isFinite(value) || value < 1000) return 60000;
+  return value;
+}
+
+export function createPersistServer(db, options = {}) {
+  const push = options.push || createPush({ publicKey: '', privateKey: '', subject: '' });
   return createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
     const path = url.pathname;
@@ -72,12 +80,32 @@ export function createPersistServer(db) {
           return;
         }
         const body = await readJson(req);
-        writeMcp(res, req, handleMcpMessage(db, body));
+        writeMcp(res, req, await handleMcpMessage(db, body, push));
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/push/vapid') {
+        if (!push.configured) {
+          send(res, 404, { error: 'push is not configured' });
+          return;
+        }
+        send(res, 200, { publicKey: push.publicKey });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/push/subscribe') {
+        const body = await readJson(req);
+        push.addSubscription(db, body);
+        send(res, 200, { ok: true });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/push/unsubscribe') {
+        const body = await readJson(req);
+        push.removeSubscription(db, body && body.endpoint);
+        send(res, 200, { ok: true });
         return;
       }
       if ((req.method === 'PUT' || req.method === 'POST') && path === '/api/menu') {
         const body = await readJson(req);
-        send(res, 200, setMenu(db, body));
+        send(res, 200, await publishMenu(db, body, push));
         return;
       }
       if (req.method === 'POST' && path === '/api/cooked/union') {
@@ -102,12 +130,42 @@ if (isMain()) {
   const path = process.env.DATA_PATH || '/data/recipes.sqlite';
   const port = Number(process.env.PORT || 8081);
   const host = process.env.HOST || '0.0.0.0';
+  const recipesRoot = process.env.RECIPES_ROOT || '';
   const db = openDb(path);
-  const server = createPersistServer(db);
+  const push = createPush();
+  if (push.configured) {
+    push.baseline(db, recipesRoot);
+    console.log('menu push enabled');
+  } else {
+    console.log('menu push disabled');
+  }
+  const server = createPersistServer(db, { push });
+  let scanning = false;
+  let timer = null;
+  if (push.configured && recipesRoot) {
+    const ms = pollInterval();
+    const runScan = () => {
+      if (scanning) return;
+      scanning = true;
+      push
+        .scan(db, recipesRoot)
+        .catch((err) => {
+          console.error('menu scan failed: ' + (err instanceof Error ? err.message : 'error'));
+        })
+        .finally(() => {
+          scanning = false;
+        });
+    };
+    timer = setInterval(runScan, ms);
+    console.log('watching recipe folders in ' + recipesRoot + ' every ' + ms + 'ms');
+  }
   server.listen(port, host, () => {
-    console.log('recipes db listening on ' + host + ':' + port);
+    const bound = server.address();
+    const shown = bound && typeof bound === 'object' ? bound.port : port;
+    console.log('recipes db listening on ' + host + ':' + shown);
   });
   function shutdown() {
+    if (timer) clearInterval(timer);
     server.close(() => {
       try {
         db.close();
@@ -116,6 +174,7 @@ if (isMain()) {
       }
       process.exit(0);
     });
+    if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
   }
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);

@@ -30,7 +30,7 @@ The grocery bot can post next week's recipes before the card pictures exist. **M
 
 That week also shows up in the week picker with **Preview** on it. Before any card pictures are in the folder, the week is the same meal list. A meal without a picture yet is a short tile with the dish name. When the card image arrives, the picture replaces that tile.
 
-Posting again replaces that week. An empty meal list removes it. The site is already behind Cloudflare Access, so the bot sends its service token on the request. This app does not check the token itself.
+Posting again replaces that week. An empty meal list removes it. The first time a week is posted, phones that turned on **Notify** get one push named with that week. Posting the same week again does not send another. The site is already behind Cloudflare Access, so the bot sends its service token on the request. This app does not check the token itself.
 
 HTTP and MCP write the same list. A bot can use either, or both in one run (for example post with MCP, then have the card builder read `GET /api/state`). [docs/bot-preview.md](docs/bot-preview.md) shows that sequence, the shared meal payload, and both calls.
 
@@ -73,6 +73,64 @@ The same actions are available over MCP at `https://recipes.example.com/api/mcp`
 }
 ```
 
+### Menu notifications
+
+**Notify** in the header turns Web Push on or off for this device. The permission prompt comes from that tap. On an iPhone, Recipes has to be the Home Screen app (iOS 16.4 or later); a Safari tab cannot subscribe, and the button says so.
+
+The notification's title is the week name, for example **Nov 9-15**. Tapping it opens that week (`/app/2026-11-09`).
+
+A week is announced once. A correction, a second post of the same week, a restart, or a Drive re-sync does not send it again. The first time the keys below are set, menus and week folders that are already stored are recorded and not announced. Only a week that shows up after that is sent.
+
+Two things count as a new menu, and the first one wins:
+
+- A non-empty preview posted with `PUT` / `POST /api/menu` or MCP `post_week_menu`.
+- A week folder in the Recipes mirror that contains a recipe image. `recipes-db` checks that folder once a minute. An empty folder, a `preview` / `overview` image, and the Photos folder do not count. Card pictures arriving later for a week that was already posted do not send a second notification.
+
+Subscriptions live in the same SQLite file as cooked marks, on the `recipes-db` volume. A subscription is deleted when the push service responds 404 or 410.
+
+The page calls these on the same origin, with cookies (`credentials: 'same-origin'`), so the browser sends the Cloudflare Access `CF_Authorization` cookie:
+
+- `GET /api/push/vapid`
+- `POST /api/push/subscribe`
+- `POST /api/push/unsubscribe`
+
+nginx already proxies `/api/` to `recipes-db` and forwards that cookie. No new hostname, no CORS change, and no Access bypass. Do not publish `/api/push` around Access. Family phones are already signed in. The grocery bot does not call these routes.
+
+If the Access application is limited to some paths and leaves out `/api/`, include `/api/` (the app already needs it for cooked marks and menus).
+
+Delivery is the database container calling out to the browser vendor. It does not go back through the Dockflare tunnel:
+
+- `https://web.push.apple.com` for iPhone Home Screen apps
+- `https://fcm.googleapis.com` for Chrome and Android
+- `https://updates.push.services.mozilla.com` for Firefox
+
+Dockflare labels stay as they are. If the NAS firewall blocks outbound HTTPS, allow those hosts. Tapping the notification opens `https://recipes.example.com/app/<date>`, which still goes through Access. An expired session shows the Access login until you sign in again.
+
+Generate a key pair somewhere with Node. Do not commit it.
+
+```bash
+npm ci
+npm run vapid
+```
+
+Or without this repo:
+
+```bash
+docker run --rm node:22-alpine npx --yes web-push@3.6.7 generate-vapid-keys --json
+```
+
+On the NAS, put this in `.env` next to `docker-compose.yml`. Compose fills `${VAPID_*}` from that file. If Container Manager does not substitute it, set the same three variables on the `recipes-db` service in the project editor.
+
+```
+VAPID_PUBLIC_KEY=<public key>
+VAPID_PRIVATE_KEY=<private key>
+VAPID_SUBJECT=mailto:you@example.com
+```
+
+`VAPID_SUBJECT` has to be a `mailto:` or `https:` URL. Apple and Google require one. Use a mailbox you read. `recipes-db` also mounts the Recipes folder read-only (`RECIPES_ROOT=/recipes`) so a week that only arrives from Drive can be announced. `MENU_POLL_MS` defaults to 60000. Values under 1000 are ignored. Subscriptions have to be `https:` URLs. The browser vendors' push services are.
+
+Leave the keys empty to run without notifications. Cooked marks keep working. Recreating the container keeps the `recipes-db` volume, so subscriptions and announced weeks survive an upgrade. Deleting that volume drops both. Phones tap **Notify** again, and only a menu that arrives after the new start is announced.
+
 ## Run on a NAS (Docker)
 
 1. Publish a release (tag `v*`, e.g. `v1.0.0`) or use `ghcr.io/rkanson/recipes-viewer:latest` after the first release build.
@@ -87,8 +145,14 @@ The same actions are available over MCP at `https://recipes.example.com/api/mcp`
          - /path/to/Recipes:/recipes:ro
      recipes-db:
        image: ghcr.io/rkanson/recipes-viewer:db
+       environment:
+         VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+         VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+         VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:you@example.com}
+         RECIPES_ROOT: /recipes
        volumes:
          - recipes-db:/data
+         - /path/to/Recipes:/recipes:ro
    volumes:
      recipes-db:
    ```
@@ -114,7 +178,7 @@ The same actions are available over MCP at `https://recipes.example.com/api/mcp`
 
 ### Upgrades
 
-Pull a new tag or `latest`, then recreate the container. Recipe files on disk are unchanged.
+Pull a new tag or `latest`, then recreate the container. Recipe files on disk are unchanged. The `recipes-db` volume keeps cooked marks, posted menus, push subscriptions, and the weeks already announced.
 
 ### Custom nginx
 

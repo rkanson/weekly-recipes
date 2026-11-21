@@ -7,6 +7,8 @@ The household viewer can show next week's recipes before the card pictures exist
 
 A write on either door replaces that week. A later write on the other door replaces it again. `GET /api/state` and the MCP tool `list_preview_menus` both read the list the last write saved.
 
+The first time a week is stored, phones that opted in get one notification named with that week. Replacing the week does not send another. Clearing it does not either.
+
 Cloudflare Access is the only check. Send the service token on every request, HTTP or MCP. This app does not read the token.
 
 ```

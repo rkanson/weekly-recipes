@@ -31,6 +31,9 @@
       <button id="show-cooked" class="text-btn" type="button" aria-pressed="false" aria-label="Show recipes already marked cooked" title="Show recipes already marked cooked. Does not mark the week done.">
         <span class="btn-label">Show cooked</span>
       </button>
+      <button id="notify" class="text-btn" type="button" hidden aria-pressed="false" aria-label="Notify this device when a new weekly menu is posted">
+        <span class="btn-label">Notify</span>
+      </button>
     </div>
   </div>
   <div class="bar-row">
@@ -44,6 +47,7 @@
 </header>
 
 <main id="main">
+  <p id="notify-note" class="notify-note" role="status" hidden></p>
   <p id="status" class="status" role="status">Loading…</p>
   <button id="menu-jump" class="menu-jump" type="button" hidden>
     <span class="menu-jump-kicker">Menu</span>
