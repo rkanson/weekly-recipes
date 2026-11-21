@@ -3,6 +3,7 @@ type Mode = 'off' | 'on' | 'blocked';
 const IOS_NOTE =
   'On an iPhone, add Recipes to your Home Screen (iOS 16.4 or later), open it from there, then tap Notify.';
 const BLOCKED_NOTE = 'Notifications are blocked for Recipes. Enable them in Settings, then tap Notify again.';
+const RETRY_NOTE = "Notifications didn't start. Tap Notify to try again.";
 const FAIL_NOTE = "Couldn't turn on notifications. Sign in if Recipes asks you to, then try again.";
 const SAVE_NOTE = "Recipes couldn't save this device. Open the app again after you sign in.";
 const SERVER_NOTE = "Notifications aren't turned on for this Recipes server.";
@@ -170,30 +171,19 @@ export function initNotifications(
   ready: Promise<ServiceWorkerRegistration | null> = registerAppServiceWorker()
 ): void {
   // WebKit on iPhone does not put PushManager or Notification on window
-  // (`'PushManager' in window` is false and typeof is "undefined") unless the
-  // page is an installed Home Screen app. Returning here hid the button and
-  // skipped the vapid request entirely.
+  // unless this is an installed Home Screen app.
   render(button, 'off');
   console.info('recipes notifications ' + supportLine());
+  const keyPromise = loadPublicKey();
+  void keyPromise.then((key) => {
+    if (!key && note.hidden) {
+      console.warn('recipes notifications: server has no VAPID key');
+      showNote(note, SERVER_NOTE);
+    }
+  });
   if (isIos() && !isStandalone()) {
     console.warn('recipes notifications: iPhone is not a Home Screen app. ' + supportLine());
     keepNote(button, note, IOS_NOTE);
-    return;
-  }
-  void start(button, note, ready);
-}
-
-async function start(
-  button: HTMLButtonElement,
-  note: HTMLElement,
-  ready: Promise<ServiceWorkerRegistration | null>
-): Promise<void> {
-  const loadedKey = await loadPublicKey();
-  await ready;
-  console.info('recipes notifications after worker ' + supportLine());
-  if (!loadedKey) {
-    console.warn('recipes notifications: server has no VAPID key');
-    keepNote(button, note, SERVER_NOTE);
     return;
   }
   if (typeof Notification !== 'function') {
@@ -201,13 +191,12 @@ async function start(
     keepNote(button, note, MISSING_NOTE);
     return;
   }
-  const publicKey: string = loadedKey;
 
   let mode: Mode = 'off';
   let busy = false;
 
   async function turnOff(): Promise<void> {
-    const reg = await registrationReady();
+    const reg = await ready;
     const sub = reg ? await reg.pushManager.getSubscription() : null;
     if (sub) {
       const ok = await postJson('/api/push/unsubscribe', { endpoint: sub.endpoint });
@@ -222,18 +211,28 @@ async function start(
     render(button, mode);
   }
 
-  async function finishTurnOn(permission: NotificationPermission): Promise<void> {
+  async function finishTurnOn(permission: NotificationPermission, prior: NotificationPermission): Promise<void> {
     if (permission !== 'granted') {
-      mode = permission === 'denied' ? 'blocked' : 'off';
-      render(button, mode);
-      if (permission === 'denied') showNote(note, BLOCKED_NOTE);
-      return;
-    }
-    const reg = await registrationReady();
-    if (!reg) {
-      showNote(note, FAIL_NOTE);
+      if (permission === 'denied' && prior === 'denied') {
+        mode = 'blocked';
+        render(button, mode);
+        showNote(note, BLOCKED_NOTE);
+        return;
+      }
       mode = 'off';
       render(button, mode);
+      if (permission === 'denied') showNote(note, RETRY_NOTE);
+      return;
+    }
+    const publicKey = await keyPromise;
+    if (!publicKey) {
+      console.warn('recipes notifications: server has no VAPID key');
+      showNote(note, SERVER_NOTE);
+      return;
+    }
+    const reg = (await ready) || (await registrationReady());
+    if (!reg) {
+      showNote(note, FAIL_NOTE);
       return;
     }
     try {
@@ -249,8 +248,6 @@ async function start(
       const ok = await postJson('/api/push/subscribe', body);
       if (!ok) {
         showNote(note, FAIL_NOTE);
-        mode = 'off';
-        render(button, mode);
         return;
       }
       clearNote(note);
@@ -258,8 +255,6 @@ async function start(
       render(button, mode);
     } catch {
       showNote(note, FAIL_NOTE);
-      mode = 'off';
-      render(button, mode);
     }
   }
 
@@ -272,34 +267,28 @@ async function start(
       });
       return;
     }
-    if (isIos() && !isStandalone()) {
-      showNote(note, IOS_NOTE);
-      return;
-    }
-    // Called in the tap handler itself. iOS drops the prompt if this is deferred.
+    // WebKit shows the prompt only when this call is synchronous in the tap.
+    // Awaiting the VAPID fetch or serviceWorker.ready first resolves 'denied'
+    // with no dialog, and Recipes never appears in Settings.
+    const prior = Notification.permission;
+    const asked = Notification.requestPermission();
     busy = true;
-    void Notification.requestPermission()
-      .then((permission) => finishTurnOn(permission))
-      .finally(() => {
-        busy = false;
-      });
+    void asked.then((permission) => finishTurnOn(permission, prior)).finally(() => {
+      busy = false;
+    });
   });
 
-  if (Notification.permission === 'denied') {
-    mode = 'blocked';
-    render(button, mode);
-    return;
-  }
-  render(button, 'off');
   if (Notification.permission !== 'granted') return;
 
-  const reg = await registrationReady();
-  const sub = reg ? await reg.pushManager.getSubscription() : null;
-  if (!sub) return;
-  const body = subscriptionBody(sub);
-  if (!body) return;
-  const ok = await postJson('/api/push/subscribe', body);
-  mode = 'on';
-  render(button, mode);
-  if (!ok) showNote(note, SAVE_NOTE);
+  void ready.then(async (reg) => {
+    const active = reg || (await registrationReady());
+    const sub = active ? await active.pushManager.getSubscription() : null;
+    if (!sub) return;
+    const body = subscriptionBody(sub);
+    if (!body) return;
+    const ok = await postJson('/api/push/subscribe', body);
+    mode = 'on';
+    render(button, mode);
+    if (!ok) showNote(note, SAVE_NOTE);
+  });
 }
