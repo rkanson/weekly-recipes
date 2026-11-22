@@ -96,7 +96,7 @@ The page calls these on the same origin, with cookies (`credentials: 'same-origi
 - `POST /api/push/subscribe`
 - `POST /api/push/unsubscribe`
 
-The service worker script `/app/sw.js` is fetched the same way. A service worker cannot follow an Access login redirect. A browser that already has the Access cookie can load it. No bypass is required for that.
+The service worker script `/app/sw.js` is fetched by the browser, not as a normal page request. A service worker cannot follow a login redirect. If nginx never logs `GET /app/sw.js` while the phone is logging `push-diag` lines that include a register error, Cloudflare Access is answering that URL before the origin. Bypass Access for `/app/sw.js` (and `/sw.js` if you keep the fallback). The script has no secrets. Do not bypass `/api/push/subscribe`.
 
 nginx already proxies `/api/` to `recipes-db` and forwards that cookie. No new hostname, no CORS change, and no Access bypass. Do not publish `/api/push` around Access. Family phones are already signed in. The grocery bot does not call these routes.
 

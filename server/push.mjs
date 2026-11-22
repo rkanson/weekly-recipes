@@ -265,6 +265,43 @@ export function createPush(config = {}) {
   };
 }
 
+function clip(value, max) {
+  return typeof value === 'string' ? value.slice(0, max) : '';
+}
+
+function diagError(value) {
+  if (!value || typeof value !== 'object') return null;
+  const name = clip(value.name, 60);
+  const message = clip(value.message, 300);
+  if (!name && !message) return null;
+  return { name: name || 'Error', message };
+}
+
+/** One stdout line. Drops anything that is not a diagnostic field. */
+export function pushDiagLine(body, ua) {
+  const src = body && typeof body === 'object' ? body : {};
+  const registrations = Array.isArray(src.registrations)
+    ? src.registrations.slice(0, 5).map((row) => ({
+        scope: clip(row && row.scope, 200),
+        script: clip(row && row.script, 200),
+        state: clip(row && row.state, 40)
+      }))
+    : [];
+  return JSON.stringify({
+    permission: clip(src.permission, 20) || 'missing',
+    serviceWorker: src.serviceWorker === true,
+    pushManager: clip(src.pushManager, 40),
+    displayMode: clip(src.displayMode, 40),
+    standalone: src.standalone === true,
+    controller: clip(src.controller, 200),
+    registrations,
+    registerError: diagError(src.registerError),
+    subscribeError: diagError(src.subscribeError),
+    reason: clip(src.reason, 80),
+    ua: clip(ua, 180)
+  });
+}
+
 /** Save a posted menu, then notify if this week has not been announced. */
 export async function publishMenu(db, body, push) {
   const menu = normalizeMenu(body);

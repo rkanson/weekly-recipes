@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import webpush from 'web-push';
 import { openDb } from './db.mjs';
 import { createPersistServer, pollInterval } from './persist.mjs';
-import { createPush, menuNotification } from './push.mjs';
+import { createPush, menuNotification, pushDiagLine } from './push.mjs';
 
 const repoRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const WEEK_A = '2026-11-09 (Nov 9-15)';
@@ -90,6 +90,65 @@ async function withServer(push, fn) {
 function menuBody(week, title) {
   return JSON.stringify({ week, meals: [{ slot: 'Mon', title }] });
 }
+
+test('a push diagnostic is one log line and is not stored', async () => {
+  const line = JSON.parse(
+    pushDiagLine(
+      {
+        permission: 'denied',
+        serviceWorker: true,
+        pushManager: 'function',
+        displayMode: 'standalone',
+        standalone: true,
+        controller: 'https://recipes.example/app/sw.js',
+        registrations: [{ scope: 'https://recipes.example/app/', script: 'https://recipes.example/app/sw.js', state: 'activated' }],
+        registerError: { name: 'SecurityError', message: 'The script resource is behind a redirect' },
+        endpoint: 'https://web.push.apple.com/secret',
+        reason: 'tap'
+      },
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)'
+    )
+  );
+  assert.equal(line.permission, 'denied');
+  assert.equal(line.registerError.name, 'SecurityError');
+  assert.equal(line.endpoint, undefined);
+  assert.match(line.ua, /iPhone/);
+
+  const logs = [];
+  const orig = console.log;
+  console.log = (...args) => {
+    logs.push(args.join(' '));
+  };
+  try {
+    await withDb(async (db) => {
+      const server = createPersistServer(db);
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const base = 'http://127.0.0.1:' + server.address().port;
+      try {
+        const res = await fetch(base + '/api/push/diag', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'User-Agent': 'iPhone-test', Connection: 'close' },
+          body: JSON.stringify({ permission: 'default', serviceWorker: true, reason: 'load', endpoint: 'https://secret.example/push' })
+        });
+        assert.equal(res.status, 204);
+        const state = await fetch(base + '/api/state', { headers: { Connection: 'close' } });
+        const body = await state.json();
+        assert.equal(JSON.stringify(body).includes('secret'), false);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+    });
+  } finally {
+    console.log = orig;
+  }
+  const logged = logs.find((entry) => entry.startsWith('push-diag '));
+  assert.ok(logged);
+  const parsed = JSON.parse(logged.slice('push-diag '.length));
+  assert.equal(parsed.permission, 'default');
+  assert.equal(parsed.reason, 'load');
+  assert.equal(parsed.ua, 'iPhone-test');
+  assert.equal(JSON.stringify(parsed).includes('secret'), false);
+});
 
 test('notification names the week and opens it', () => {
   assert.deepEqual(menuNotification(WEEK_A), {

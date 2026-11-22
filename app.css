@@ -111,6 +111,15 @@ body {
   background: var(--card); color: var(--ink);
   text-align: center; font-size: .9rem;
 }
+.notify-details {
+  display: block; margin: 6px auto 0; border: 0; background: transparent;
+  color: var(--muted); font: inherit; font-size: .8rem; text-decoration: underline; cursor: pointer;
+}
+.notify-diag {
+  margin: 8px 4px 0; padding: 8px; max-height: 240px; overflow: auto;
+  white-space: pre-wrap; word-break: break-word; font-size: .72rem;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+}
 .tile.cooked .cap-name {
   text-decoration: line-through;
   text-decoration-thickness: 2px;

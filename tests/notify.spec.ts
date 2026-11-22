@@ -338,3 +338,33 @@ test('Settings is mentioned only when permission was already denied', async ({ p
   await expect(page.locator('#notify-note')).toContainText('Settings');
   await expect(page.locator('#notify-note')).not.toContainText('try again');
 });
+
+test('a failed service worker registration is not described as a Settings block', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Wrapped = function Notification() {} as unknown as typeof Notification;
+    Wrapped.requestPermission = () => Promise.resolve('denied' as NotificationPermission);
+    Object.defineProperty(Wrapped, 'permission', { get: () => 'denied' as NotificationPermission });
+    window.Notification = Wrapped;
+    navigator.serviceWorker.register = () =>
+      Promise.reject(new DOMException('The script resource is behind a redirect', 'SecurityError'));
+  });
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/push/vapid') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ publicKey: PUBLIC_KEY }) });
+      return;
+    }
+    if (path === '/api/state' || path === '/api/cooked/union' || path === '/api/push/diag') {
+      await route.fulfill({ status: 204, body: '' });
+      return;
+    }
+    await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+  });
+  await page.goto('/app/');
+  await page.locator('#notify').click();
+  await expect(page.locator('#notify-note')).toContainText("Couldn't set up notifications");
+  await expect(page.locator('#notify-note')).toContainText('redirect');
+  await expect(page.locator('#notify-note')).not.toContainText('Enable them in Settings');
+  await page.locator('#notify-details').click();
+  await expect(page.locator('#notify-diag')).toContainText('SecurityError');
+});

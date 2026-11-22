@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { openDb, readState, setCooked, setShowCooked, unionCooked } from './db.mjs';
 import { handleMcpMessage, writeMcp } from './mcp.mjs';
-import { createPush, publishMenu } from './push.mjs';
+import { createPush, publishMenu, pushDiagLine } from './push.mjs';
 
 function send(res, status, body) {
   const payload = body == null ? '' : JSON.stringify(body);
@@ -89,6 +89,12 @@ export function createPersistServer(db, options = {}) {
           return;
         }
         send(res, 200, { publicKey: push.publicKey });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/push/diag') {
+        const body = await readJson(req);
+        console.log('push-diag ' + pushDiagLine(body, req.headers['user-agent'] || ''));
+        send(res, 204, null);
         return;
       }
       if (req.method === 'POST' && path === '/api/push/subscribe') {

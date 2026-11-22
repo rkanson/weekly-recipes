@@ -134,30 +134,107 @@ function supportLine(): string {
 }
 
 let registrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+let lastRegisterError: { name: string; message: string } | null = null;
+let lastSubscribeError: { name: string; message: string } | null = null;
+
+function errInfo(err: unknown): { name: string; message: string } {
+  const value = err as { name?: string; message?: string };
+  return {
+    name: value && value.name ? String(value.name) : 'Error',
+    message: value && value.message ? String(value.message) : String(err)
+  };
+}
 
 /** Register the worker that controls /app/ now. Do not wait for window load. */
 export function registerAppServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (registrationPromise) return registrationPromise;
   if (!('serviceWorker' in navigator)) {
+    lastRegisterError = { name: 'NotSupportedError', message: 'serviceWorker is missing' };
     console.warn('recipes notifications: no service worker. ' + supportLine());
     registrationPromise = Promise.resolve(null);
     return registrationPromise;
   }
-  registrationPromise = navigator.serviceWorker
-    .register('/app/sw.js', { scope: '/app/' })
-    .catch((err) => {
-      console.warn('recipes notifications: /app/sw.js failed', err);
-      return navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    })
-    .then((reg) => {
+  registrationPromise = (async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' });
+      lastRegisterError = null;
       console.info('recipes notifications: service worker ' + reg.scope);
       return reg;
-    })
-    .catch((err) => {
-      console.warn('recipes notifications: service worker registration failed', err);
-      return null;
-    });
+    } catch (err) {
+      const first = errInfo(err);
+      console.warn('recipes notifications: /app/sw.js failed', err);
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        lastRegisterError = null;
+        console.info('recipes notifications: service worker ' + reg.scope);
+        return reg;
+      } catch (err2) {
+        const second = errInfo(err2);
+        lastRegisterError = {
+          name: second.name,
+          message: first.name + ': ' + first.message + '; ' + second.name + ': ' + second.message
+        };
+        console.warn('recipes notifications: service worker registration failed', err2);
+        return null;
+      }
+    }
+  })();
   return registrationPromise;
+}
+
+async function collectDiag(reason: string) {
+  let registrations: { scope: string; script: string; state: string }[] = [];
+  let controller = '';
+  if ('serviceWorker' in navigator) {
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      registrations = regs.map((reg) => {
+        const worker = reg.active || reg.waiting || reg.installing;
+        return {
+          scope: reg.scope,
+          script: worker ? worker.scriptURL : '',
+          state: worker ? worker.state : 'none'
+        };
+      });
+      controller = navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : '';
+    } catch (err) {
+      if (!lastRegisterError) lastRegisterError = errInfo(err);
+    }
+  }
+  let displayMode = 'unknown';
+  for (const mode of ['standalone', 'fullscreen', 'minimal-ui', 'browser']) {
+    if (window.matchMedia('(display-mode: ' + mode + ')').matches) {
+      displayMode = mode;
+      break;
+    }
+  }
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return {
+    reason,
+    permission: typeof Notification === 'function' ? Notification.permission : 'missing',
+    serviceWorker: 'serviceWorker' in navigator,
+    pushManager: typeof PushManager,
+    displayMode,
+    standalone: nav.standalone === true,
+    controller,
+    registrations,
+    registerError: lastRegisterError,
+    subscribeError: lastSubscribeError
+  };
+}
+
+function showDiag(text: string): void {
+  const details = document.getElementById('notify-details');
+  const pre = document.getElementById('notify-diag');
+  if (details) details.hidden = false;
+  if (pre) pre.textContent = text;
+}
+
+function postDiag(reason: string): void {
+  void collectDiag(reason).then((diag) => {
+    showDiag(JSON.stringify(diag, null, 2));
+    void postJson('/api/push/diag', diag);
+  });
 }
 
 function keepNote(button: HTMLButtonElement, note: HTMLElement, text: string): void {
@@ -175,6 +252,21 @@ export function initNotifications(
   render(button, 'off');
   console.info('recipes notifications ' + supportLine());
   const keyPromise = loadPublicKey();
+  const details = document.getElementById('notify-details');
+  const pre = document.getElementById('notify-diag');
+  if (details && pre && !details.dataset.bound) {
+    details.dataset.bound = '1';
+    details.addEventListener('click', () => {
+      pre.hidden = !pre.hidden;
+    });
+  }
+  postDiag('load');
+  void ready.then(() => {
+    postDiag('register');
+    if (lastRegisterError && !isIos()) {
+      showNote(note, "Couldn't set up notifications: " + lastRegisterError.message);
+    }
+  });
   void keyPromise.then((key) => {
     if (!key && note.hidden) {
       console.warn('recipes notifications: server has no VAPID key');
@@ -213,15 +305,31 @@ export function initNotifications(
 
   async function finishTurnOn(permission: NotificationPermission, prior: NotificationPermission): Promise<void> {
     if (permission !== 'granted') {
-      if (permission === 'denied' && prior === 'denied') {
-        mode = 'blocked';
-        render(button, mode);
-        showNote(note, BLOCKED_NOTE);
-        return;
+      let settled = false;
+      await Promise.race([
+        ready.then(() => {
+          settled = true;
+        }),
+        new Promise((resolve) => setTimeout(resolve, 2000))
+      ]);
+      if (!settled && !lastRegisterError) {
+        lastRegisterError = { name: 'TimeoutError', message: 'service worker registration did not finish' };
       }
-      mode = 'off';
+      mode = permission === 'denied' && prior === 'denied' && !lastRegisterError ? 'blocked' : 'off';
       render(button, mode);
-      if (permission === 'denied') showNote(note, RETRY_NOTE);
+      if (lastRegisterError) {
+        showNote(note, "Couldn't set up notifications: " + lastRegisterError.message);
+      } else if (permission === 'denied' && prior === 'denied') {
+        showNote(note, BLOCKED_NOTE);
+      } else if (permission === 'denied') {
+        showNote(
+          note,
+          "Couldn't set up notifications: permission went from '" + prior + "' to 'denied' without a prompt. Tap Notify to try again."
+        );
+      } else {
+        showNote(note, RETRY_NOTE);
+      }
+      postDiag('tap');
       return;
     }
     const publicKey = await keyPromise;
@@ -253,8 +361,11 @@ export function initNotifications(
       clearNote(note);
       mode = 'on';
       render(button, mode);
-    } catch {
-      showNote(note, FAIL_NOTE);
+      postDiag('subscribe');
+    } catch (err) {
+      lastSubscribeError = errInfo(err);
+      showNote(note, "Couldn't set up notifications: " + lastSubscribeError.name + ': ' + lastSubscribeError.message);
+      postDiag('subscribe');
     }
   }
 
