@@ -59,6 +59,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY_IMAGE }}
+          # semver patterns otherwise also emit :latest (flavor default is auto).
+          # The viewer step is what should own :latest.
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern=db-{{version}},value=${{ inputs.tag || github.ref_name }}
             type=semver,pattern=db-{{major}}.{{minor}},value=${{ inputs.tag || github.ref_name }}

@@ -233,4 +233,4 @@ Version bumps (include in the merge commit message or PR title):
 
 You can still push a `v*` tag manually from your machine; that triggers **Release** on the tag push. Tags created inside **Autotag** use `GITHUB_TOKEN`, which does not start other workflows on GitHub, so **Autotag** runs **Release** in the same pipeline after pushing the tag.
 
-If a release was skipped, run **Release** manually (Actions → Release → Run workflow) and enter the tag (e.g. `v1.0.3`).
+If **Autotag** did not run (for example the merge happened while Actions was disabled), run **Autotag** once on `main` (Actions → Autotag → Run workflow). That creates the one missing tag and runs **Release** for it. Dispatch **Release** only when that tag already exists and the image push failed. **Release** checks out the tag you type and moves the floating tags (`latest`, `1`, `1.5`, `db`, `db-1`, `db-1.5`). Do not enter an older tag.

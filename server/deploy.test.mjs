@@ -31,11 +31,12 @@ test('compose keeps host values in the environment and chowns recursively', () =
   assert.match(release, /target: viewer/);
   assert.match(release, /type=semver,pattern=\{\{version\}\},value=\$\{\{ inputs\.tag \|\| github\.ref_name \}\}/);
   assert.match(release, /type=semver,pattern=db-\{\{version\}\},value=\$\{\{ inputs\.tag \|\| github\.ref_name \}\}/);
+  assert.match(release, /flavor:\s*\|\s*latest=false/);
   assert.match(release, /org\.opencontainers\.image\.source=https:\/\/github\.com\/rkanson\/weekly-recipes/);
   assert.match(release, /org\.opencontainers\.image\.description=Weekly Recipes viewer/);
   assert.match(release, /org\.opencontainers\.image\.description=Weekly Recipes SQLite database and web push/);
   const autotag = readFileSync(join(root, '.github/workflows/autotag.yml'), 'utf8');
-  assert.match(autotag, /packages: write/);
+  assert.match(autotag, /release:[\s\S]*?permissions:[\s\S]*?packages: write[\s\S]*?uses: \.\/\.github\/workflows\/release\.yml/);
 });
 
 function runCheck(script) {
