@@ -2,7 +2,7 @@
 
 This file is for an agent setting up or hosting [recipes-viewer](README.md) from the repo alone. The app is a recipe-card PWA. Read-only viewing is public. Bot writes that can replace a menu or send Web Push require `API_TOKEN`.
 
-Examples use `recipes.example.com`. The published images are `ghcr.io/rkanson/recipes-viewer:latest` and `:db`. Host paths and tunnel labels come from `.env`, not from the compose file.
+Examples use `recipes.example.com`. The published images are `ghcr.io/rkanson/weekly-recipes:latest` and `:db`. Host paths and tunnel labels come from `.env`, not from the compose file.
 
 ## Architecture
 
@@ -13,11 +13,11 @@ Two processes:
 | `recipes-viewer` | nginx serving the PWA and the read-only Recipes mirror. Proxies `/api/` to recipes-db. | 8080 in the container. Compose publishes host `8095`. |
 | `recipes-db` | Node (`server/persist.mjs`) on SQLite. Cooked marks, preview menus, push subscriptions, and Web Push sends. | 8081. Compose does **not** publish it. On Fly it binds `127.0.0.1`. |
 
-The viewer image's nginx config resolves the hostname `recipes-db`. Keep that service name. The database image is the Docker target `persist` (`ghcr.io/rkanson/recipes-viewer:db`). The viewer image is the default target (`ghcr.io/rkanson/recipes-viewer:latest`). `RECIPES_VIEWER_IMAGE` and `RECIPES_DB_IMAGE` override those names.
+The viewer image's nginx config resolves the hostname `recipes-db`. Keep that service name. The database image is the Docker target `persist` (`ghcr.io/rkanson/weekly-recipes:db`). The viewer image is the Docker target `viewer`, which is also the last stage (`ghcr.io/rkanson/weekly-recipes:latest`). `RECIPES_VIEWER_IMAGE` and `RECIPES_DB_IMAGE` override those names.
 
 The browser never talks to recipes-db directly. Phones use same-origin `/api/...`. A menu bot calls the public origin, and nginx forwards the `Authorization` header.
 
-Release tags (`v*`) build both images in [`.github/workflows/release.yml`](.github/workflows/release.yml). Local development does not need Docker: `npm test` builds `app.js` and runs the Node tests plus Playwright against `tests/fixture-server.mjs`.
+Release tags (`v*`) build both images in [`.github/workflows/release.yml`](.github/workflows/release.yml). If that workflow did not run, dispatch **Autotag** once on `main`. Never dispatch **Release** with an old tag (`v1.0.0` through `v1.5.5`); that checks out the tag you type and moves the floating image tags. Local development does not need Docker: `npm test` builds `app.js` and runs the Node tests plus Playwright against `tests/fixture-server.mjs`.
 
 ## Environment variables
 
@@ -53,8 +53,8 @@ Set these in `.env` next to `docker-compose.yml`. Compose refuses to start when 
 | `RECIPES_PATH` | Yes | Host directory of week folders, mounted read-only at `/recipes`. |
 | `PUBLIC_HOSTNAME` | Yes | Hostname the DockFlare label publishes. |
 | `TUNNEL_UPSTREAM` | Yes | URL the tunnel uses to reach the published viewer port. |
-| `RECIPES_VIEWER_IMAGE` | No | Default `ghcr.io/rkanson/recipes-viewer:latest`. |
-| `RECIPES_DB_IMAGE` | No | Default `ghcr.io/rkanson/recipes-viewer:db`. |
+| `RECIPES_VIEWER_IMAGE` | No | Default `ghcr.io/rkanson/weekly-recipes:latest`. |
+| `RECIPES_DB_IMAGE` | No | Default `ghcr.io/rkanson/weekly-recipes:db`. |
 
 Empty VAPID keys leave push off. Cooked marks still work.
 
@@ -278,7 +278,7 @@ The cloud-init file only installs Docker and creates `/opt/recipes/recipes`. It 
 [`docker-compose.yml`](docker-compose.yml) reads the host path and tunnel labels from `.env`. After the images are pulled:
 
 1. Copy [`.env.example`](.env.example) to `.env`. Set `API_TOKEN` (`openssl rand -base64 32`), `RECIPES_PATH` (the host directory of week folders), `PUBLIC_HOSTNAME` (the hostname the tunnel publishes), and `TUNNEL_UPSTREAM` (the URL the tunnel uses to reach the published port). Set `FRAME_ANCESTORS` to the origins that embed the page. Set `TRUSTED_PROXY_CIDRS` to the docker network CIDR the tunnel connector uses. Set `PUBLIC_ORIGIN` to the public origin when you want household writes checked against it. Set `VAPID_*` from `npm run vapid` if you want push. Do not commit `.env`.
-2. Recreate the stack so `recipes-db-init` runs `chown -R` on the volume and `recipes-db` starts as uid 1000. The default viewer image is `ghcr.io/rkanson/recipes-viewer:latest` and the default database image is `ghcr.io/rkanson/recipes-viewer:db`. Pull both from the same release.
+2. Recreate the stack so `recipes-db-init` runs `chown -R` on the volume and `recipes-db` starts as uid 1000. The default viewer image is `ghcr.io/rkanson/weekly-recipes:latest` and the default database image is `ghcr.io/rkanson/weekly-recipes:db`. Pull both from the same release.
 3. Give the menu bot the `Authorization: Bearer <API_TOKEN>` header on `PUT`/`POST /api/menu` and on every `/api/mcp` request. Leave `GET /api/state` unchanged.
 4. Do not publish `recipes-db`. Do not put the token in the PWA. Phones keep working: cooked marks and Notify are same-origin and do not send the token.
 5. Optional: enable HSTS at the HTTPS edge for the public hostname only.
