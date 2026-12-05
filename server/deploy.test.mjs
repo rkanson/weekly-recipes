@@ -32,6 +32,33 @@ test('compose keeps host values in the environment and chowns recursively', () =
   assert.match(release, /type=semver,pattern=\{\{version\}\},value=\$\{\{ inputs\.tag \|\| github\.ref_name \}\}/);
   assert.match(release, /type=semver,pattern=db-\{\{version\}\},value=\$\{\{ inputs\.tag \|\| github\.ref_name \}\}/);
   assert.match(release, /flavor:\s*\|\s*latest=false/);
+  assert.match(release, /sh scripts\/drop-empty-license-label\.sh/);
+  assert.match(release, /labels: \$\{\{ steps\.oci\.outputs\.db_labels \}\}/);
+  assert.match(release, /labels: \$\{\{ steps\.oci\.outputs\.viewer_labels \}\}/);
+  assert.equal(release.includes('labels: ${{ steps.meta.outputs.labels }}'), false);
+  assert.equal(release.includes('labels: ${{ steps.meta_db.outputs.labels }}'), false);
+  const filtered = spawnSync('sh', [join(root, 'scripts/drop-empty-license-label.sh')], {
+    input: [
+      'org.opencontainers.image.licenses=',
+      'manifest:org.opencontainers.image.licenses=',
+      'index:org.opencontainers.image.licenses=',
+      'org.opencontainers.image.licenses=MIT',
+      'org.opencontainers.image.source=https://github.com/rkanson/weekly-recipes',
+      'manifest:org.opencontainers.image.description=Weekly Recipes viewer',
+      ''
+    ].join('\n'),
+    encoding: 'utf8'
+  });
+  assert.equal(filtered.status, 0);
+  assert.equal(
+    filtered.stdout,
+    [
+      'org.opencontainers.image.licenses=MIT',
+      'org.opencontainers.image.source=https://github.com/rkanson/weekly-recipes',
+      'manifest:org.opencontainers.image.description=Weekly Recipes viewer',
+      ''
+    ].join('\n')
+  );
   assert.match(release, /org\.opencontainers\.image\.source=https:\/\/github\.com\/rkanson\/weekly-recipes/);
   assert.match(release, /org\.opencontainers\.image\.description=Weekly Recipes viewer/);
   assert.match(release, /org\.opencontainers\.image\.description=Weekly Recipes SQLite database and web push/);

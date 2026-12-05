@@ -17,7 +17,7 @@ The viewer image's nginx config resolves the hostname `recipes-db`. Keep that se
 
 The browser never talks to recipes-db directly. Phones use same-origin `/api/...`. A menu bot calls the public origin, and nginx forwards the `Authorization` header.
 
-Release tags (`v*`) build both images in [`.github/workflows/release.yml`](.github/workflows/release.yml). Local development does not need Docker: `npm test` builds `app.js` and runs the Node tests plus Playwright against `tests/fixture-server.mjs`.
+Release tags (`v*`) build both images in [`.github/workflows/release.yml`](.github/workflows/release.yml). If that workflow did not run, dispatch **Autotag** once on `main`. Never dispatch **Release** with an old tag (`v1.0.0` through `v1.5.5`); that checks out the tag you type and moves the floating image tags. Local development does not need Docker: `npm test` builds `app.js` and runs the Node tests plus Playwright against `tests/fixture-server.mjs`.
 
 ## Environment variables
 

@@ -84,6 +84,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Drop empty license labels
+        id: oci
+        env:
+          VIEWER_LABELS: ${{ steps.meta.outputs.labels }}
+          VIEWER_ANNOTATIONS: ${{ steps.meta.outputs.annotations }}
+          DB_LABELS: ${{ steps.meta_db.outputs.labels }}
+          DB_ANNOTATIONS: ${{ steps.meta_db.outputs.annotations }}
+        run: |
+          write_filtered() {
+            name="$1"
+            value="$2"
+            {
+              echo "${name}<<EOF"
+              printf '%s\n' "$value" | sh scripts/drop-empty-license-label.sh
+              echo EOF
+            } >> "$GITHUB_OUTPUT"
+          }
+          write_filtered viewer_labels "$VIEWER_LABELS"
+          write_filtered viewer_annotations "$VIEWER_ANNOTATIONS"
+          write_filtered db_labels "$DB_LABELS"
+          write_filtered db_annotations "$DB_ANNOTATIONS"
+
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -91,8 +113,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta_db.outputs.tags }}
-          labels: ${{ steps.meta_db.outputs.labels }}
-          annotations: ${{ steps.meta_db.outputs.annotations }}
+          labels: ${{ steps.oci.outputs.db_labels }}
+          annotations: ${{ steps.oci.outputs.db_annotations }}
 
       - uses: docker/build-push-action@v7
         with:
@@ -101,8 +123,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          annotations: ${{ steps.meta.outputs.annotations }}
+          labels: ${{ steps.oci.outputs.viewer_labels }}
+          annotations: ${{ steps.oci.outputs.viewer_annotations }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
