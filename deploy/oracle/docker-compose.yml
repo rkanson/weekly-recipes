@@ -4,7 +4,7 @@
 
 services:
   recipes-db-init:
-    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/weekly-recipes:db}
     user: "0:0"
     restart: "no"
     entrypoint: ["/bin/sh", "-c"]
@@ -16,7 +16,7 @@ services:
       - no-new-privileges:true
 
   recipes-viewer:
-    image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/recipes-viewer:latest}
+    image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/weekly-recipes:latest}
     restart: unless-stopped
     depends_on:
       - recipes-db
@@ -41,7 +41,7 @@ services:
       - default
 
   recipes-db:
-    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/weekly-recipes:db}
     restart: unless-stopped
     user: "1000:1000"
     read_only: true

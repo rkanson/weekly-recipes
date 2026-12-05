@@ -6,7 +6,7 @@ Setup, environment variables, auth, and hosting (Fly.io and an Always Free alter
 
 The installed name is **Weekly Recipes** (the page title, the web app manifest `name` / `short_name`, and the Apple home-screen title). A phone that already added the app keeps the previous name until that home-screen icon is removed and the site is added again.
 
-Examples use `https://recipes.example.com`. The image is `ghcr.io/rkanson/recipes-viewer`. The host directory of week folders is `RECIPES_PATH` in `.env`.
+Examples use `https://recipes.example.com`. The image is `ghcr.io/rkanson/weekly-recipes`. The host directory of week folders is `RECIPES_PATH` in `.env`.
 
 ### Recipe file names (per week folder)
 
@@ -142,20 +142,20 @@ Leave the keys empty to run without notifications. Cooked marks keep working. Re
 
 ## Run on a NAS (Docker)
 
-1. Publish a release (tag `v*`, e.g. `v1.0.0`) or use `ghcr.io/rkanson/recipes-viewer:latest` after the first release build.
+1. Publish a release (tag `v*`, e.g. `v1.0.0`) or use `ghcr.io/rkanson/weekly-recipes:latest` after the first release build.
 2. If the GHCR package is private, log the host into `ghcr.io` once (see below).
 3. Use the included [`docker-compose.yml`](docker-compose.yml). The recipe tree is a read-only mount, and cooked state lives on a named volume:
 
    ```yaml
    services:
      recipes-viewer:
-       image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/recipes-viewer:latest}
+       image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/weekly-recipes:latest}
        environment:
          FRAME_ANCESTORS: ${FRAME_ANCESTORS:-'self'}
        volumes:
          - ${RECIPES_PATH:?Set RECIPES_PATH to the host directory of week folders}:/recipes:ro
      recipes-db:
-       image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+       image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/weekly-recipes:db}
        environment:
          API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
          VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -172,7 +172,7 @@ Leave the keys empty to run without notifications. Cooked marks keep working. Re
 
    Copy [`.env.example`](.env.example) to `.env` and set `API_TOKEN`, `RECIPES_PATH`, `PUBLIC_HOSTNAME`, and `TUNNEL_UPSTREAM`. Compose will not start while any of those is empty.
 
-   Keep the database service named `recipes-db`. The viewer proxies `/api/` to that name. Pin both images from the same release (`latest` and `db`, or `v1.2.3` and `db-1.2.3`).
+   Keep the database service named `recipes-db`. The viewer proxies `/api/` to that name. Pin both images from the same release (`latest` and `db`, or `1.2.3` and `db-1.2.3`). The git tag keeps the `v` prefix (`v1.2.3`). The image tags do not.
 
    Do **not** mount over `/usr/share/nginx/html`; the SPA lives in the image under `/usr/share/nginx/html/app/`.
 
@@ -187,7 +187,7 @@ Leave the keys empty to run without notifications. Cooked marks keep working. Re
    - Password: the PAT (not your GitHub password)
 3. Create the project from [`docker-compose.yml`](docker-compose.yml) (or download the compose file from the GitHub Release). Image reference:
 
-   `ghcr.io/rkanson/recipes-viewer:v1.0.0` (or whatever tag you released)
+   `ghcr.io/rkanson/weekly-recipes:1.0.0` (or whatever version you released; the image tag has no `v`)
 
 4. If pull fails with “denied”, confirm the package exists under **Packages** on GitHub and the token has `read:packages`.
 
@@ -221,7 +221,9 @@ The Docker image runs `npm run build` in a multi-stage build. After editing the 
 
 ## Releases
 
-Merges to `main` are versioned with [autotag](https://github.com/autotag-dev/autotag): the **Autotag** workflow creates the next `v*` tag from commit messages, pushes it, and the **Release** workflow builds the image and publishes a GitHub Release.
+Merges to `main` are versioned with [autotag](https://github.com/autotag-dev/autotag): the **Autotag** workflow creates the next `v*` tag from commit messages, pushes it, and the **Release** workflow builds both images and publishes a GitHub Release.
+
+A git tag `v1.2.3` publishes `ghcr.io/rkanson/weekly-recipes:1.2.3`, `:1.2`, `:1`, and `:latest` (viewer target) and `:db-1.2.3`, `:db-1.2`, `:db-1`, and `:db` (database target `persist`). Pull `:1.2.3`, not `:v1.2.3`.
 
 Version bumps (include in the merge commit message or PR title):
 

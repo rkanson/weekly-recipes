@@ -21,22 +21,9 @@ EXPOSE 8081
 USER node
 ENTRYPOINT ["/entrypoint.sh"]
 
-FROM nginxinc/nginx-unprivileged:1.26.3-alpine
-
-COPY docker/nginx.conf /opt/recipes-nginx/default.conf.template
-COPY docker/render-nginx.sh /opt/recipes-nginx/render-nginx.sh
-COPY docker/viewer-entrypoint.sh /entrypoint.sh
-USER root
-RUN chmod 755 /entrypoint.sh /opt/recipes-nginx/render-nginx.sh \
-    && chown -R nginx:nginx /opt/recipes-nginx
-USER nginx
-ENTRYPOINT ["/entrypoint.sh"]
-COPY index.html app.css sw.js manifest.webmanifest wake.mp4 icon-192.png icon-512.png /usr/share/nginx/html/app/
-COPY --from=build /src/app.js /usr/share/nginx/html/app/app.js
-COPY sw.js /usr/share/nginx/html/sw.js
-
 # One Fly machine: nginx on 8080 and recipes-db on 127.0.0.1:8081.
 # A Fly volume cannot be mounted into two Machines, so the processes share /data.
+# This stage is not the published viewer image. fly.toml sets build-target = "fly".
 FROM node:22-alpine AS fly
 WORKDIR /app
 RUN apk add --no-cache nginx su-exec \
@@ -59,3 +46,19 @@ ENV PORT=8081
 ENV HOST=127.0.0.1
 EXPOSE 8080
 ENTRYPOINT ["/entrypoint.sh"]
+
+# Published as ghcr.io/rkanson/weekly-recipes:latest. Last stage, so `docker build`
+# without --target produces the viewer. The database image is target `persist`.
+FROM nginxinc/nginx-unprivileged:1.26.3-alpine AS viewer
+
+COPY docker/nginx.conf /opt/recipes-nginx/default.conf.template
+COPY docker/render-nginx.sh /opt/recipes-nginx/render-nginx.sh
+COPY docker/viewer-entrypoint.sh /entrypoint.sh
+USER root
+RUN chmod 755 /entrypoint.sh /opt/recipes-nginx/render-nginx.sh \
+    && chown -R nginx:nginx /opt/recipes-nginx
+USER nginx
+ENTRYPOINT ["/entrypoint.sh"]
+COPY index.html app.css sw.js manifest.webmanifest wake.mp4 icon-192.png icon-512.png /usr/share/nginx/html/app/
+COPY --from=build /src/app.js /usr/share/nginx/html/app/app.js
+COPY sw.js /usr/share/nginx/html/sw.js

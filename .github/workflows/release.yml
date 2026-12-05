@@ -21,6 +21,11 @@ permissions:
   contents: write
   packages: write
 
+# GHCR requires a lowercase image name. This repository publishes
+# ghcr.io/rkanson/weekly-recipes (viewer and database tags on one package).
+env:
+  REGISTRY_IMAGE: ghcr.io/rkanson/weekly-recipes
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -29,27 +34,42 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref_name }}
 
+      # Semver tags are taken from the workflow input when Autotag calls this
+      # workflow. A tag push made with GITHUB_TOKEN does not start this file
+      # on its own, so github.ref is still the branch unless value= is set.
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ env.REGISTRY_IMAGE }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            type=semver,pattern={{version}},value=${{ inputs.tag || github.ref_name }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag || github.ref_name }}
+            type=semver,pattern={{major}},value=${{ inputs.tag || github.ref_name }}
             type=raw,value=latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/rkanson/weekly-recipes
+            org.opencontainers.image.description=Weekly Recipes viewer
+            org.opencontainers.image.url=https://github.com/rkanson/weekly-recipes
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
 
       - name: Docker meta (sqlite)
         id: meta_db
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ env.REGISTRY_IMAGE }}
           tags: |
-            type=semver,pattern=db-{{version}}
-            type=semver,pattern=db-{{major}}.{{minor}}
-            type=semver,pattern=db-{{major}}
+            type=semver,pattern=db-{{version}},value=${{ inputs.tag || github.ref_name }}
+            type=semver,pattern=db-{{major}}.{{minor}},value=${{ inputs.tag || github.ref_name }}
+            type=semver,pattern=db-{{major}},value=${{ inputs.tag || github.ref_name }}
             type=raw,value=db
+          labels: |
+            org.opencontainers.image.source=https://github.com/rkanson/weekly-recipes
+            org.opencontainers.image.description=Weekly Recipes SQLite database and web push
+            org.opencontainers.image.url=https://github.com/rkanson/weekly-recipes
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
 
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
@@ -68,14 +88,17 @@ jobs:
           push: true
           tags: ${{ steps.meta_db.outputs.tags }}
           labels: ${{ steps.meta_db.outputs.labels }}
+          annotations: ${{ steps.meta_db.outputs.annotations }}
 
       - uses: docker/build-push-action@v7
         with:
           context: .
+          target: viewer
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

@@ -6,7 +6,7 @@
 # Optional: PUBLIC_ORIGIN, RECIPES_VIEWER_IMAGE, RECIPES_DB_IMAGE.
 services:
   recipes-viewer:
-    image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/recipes-viewer:latest}
+    image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/weekly-recipes:latest}
     container_name: recipes-viewer
     restart: unless-stopped
     depends_on:
@@ -41,7 +41,7 @@ services:
   # Chowns the database volume, including an existing sqlite file, before recipes-db drops to uid 1000.
   # No ports. This service exits after the chown.
   recipes-db-init:
-    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/weekly-recipes:db}
     container_name: recipes-db-init
     user: "0:0"
     restart: "no"
@@ -57,7 +57,7 @@ services:
   # the viewer image proxies /api/ to http://recipes-db:8081.
   # Do not add a ports mapping. This process is only reachable on the compose network.
   recipes-db:
-    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/weekly-recipes:db}
     container_name: recipes-db
     restart: unless-stopped
     user: "1000:1000"
