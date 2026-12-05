@@ -1,0 +1,14 @@
+#cloud-config
+# Oracle Cloud Always Free instance user-data. Installs Docker and creates the
+# directories the compose file expects. It does not start the app: copy
+# deploy/oracle/docker-compose.yml and a filled .env to /opt/recipes first.
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+groups:
+  - docker
+runcmd:
+  - systemctl enable --now docker
+  - mkdir -p /opt/recipes/recipes
+  - chown ubuntu:ubuntu /opt/recipes || true

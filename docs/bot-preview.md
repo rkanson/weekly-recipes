@@ -1,6 +1,8 @@
 # Posting a preview week
 
-The household viewer can show next week's recipes before the card pictures exist. A bot writes that list once. Two doors reach the same stored list:
+URLs below use `https://recipes.example.com`. Substitute the hostname you serve.
+
+The viewer can show next week's recipes before the card pictures exist. A bot writes that list once. Two doors reach the same stored list:
 
 - **HTTP** `PUT` or `POST /api/menu` for a script or any agent that can send JSON.
 - **MCP** `https://recipes.example.com/api/mcp` for an agent that already calls tools.
@@ -9,11 +11,10 @@ A write on either door replaces that week. A later write on the other door repla
 
 The first time a week is stored, phones that opted in get one notification named with that week. Replacing the week does not send another. Clearing it does not either.
 
-Cloudflare Access is the only check. Send the service token on every request, HTTP or MCP. This app does not read the token.
+Every menu write and every MCP request needs the bearer token from the recipes-db environment variable `API_TOKEN`. Generate it with `openssl rand -base64 32` and store it in `.env`. This app does not read Cloudflare Access headers. A request without this header is 401.
 
 ```
-CF-Access-Client-Id: <service-token-id>
-CF-Access-Client-Secret: <service-token-secret>
+Authorization: Bearer <API_TOKEN>
 ```
 
 ## What to send
@@ -69,8 +70,7 @@ Connect the agent once:
     "recipes": {
       "url": "https://recipes.example.com/api/mcp",
       "headers": {
-        "CF-Access-Client-Id": "<service-token-id>",
-        "CF-Access-Client-Secret": "<service-token-secret>"
+        "Authorization": "Bearer <API_TOKEN>"
       }
     }
   }
@@ -106,7 +106,7 @@ An agent that speaks MCP itself, without a config file, posts the same menu with
 }
 ```
 
-`POST` that body to `https://recipes.example.com/api/mcp` with the two Cloudflare headers and `Content-Type: application/json`. Call `initialize` first if the client requires a handshake. `notifications/initialized` is accepted and has no result.
+`POST` that body to `https://recipes.example.com/api/mcp` with `Authorization: Bearer <API_TOKEN>` and `Content-Type: application/json`. Call `initialize` first if the client requires a handshake. `notifications/initialized` is accepted and has no result. The handshake needs the same bearer header.
 
 ### HTTP
 
@@ -114,8 +114,7 @@ The same menu, for a script or an agent that does not use MCP:
 
 ```bash
 curl -X PUT https://recipes.example.com/api/menu \
-  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
-  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+  -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d @menu.json
 ```
@@ -142,24 +141,23 @@ curl -X PUT https://recipes.example.com/api/menu \
 Read it back without writing:
 
 ```bash
-curl https://recipes.example.com/api/state \
-  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
-  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET"
+curl https://recipes.example.com/api/state
 ```
+
+`GET /api/state` does not need the bearer token.
 
 Clear that week:
 
 ```bash
 curl -X PUT https://recipes.example.com/api/menu \
-  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
-  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+  -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"week":"2026-11-09 (Nov 9-15)","meals":[]}'
 ```
 
 ## Using both in one run
 
-A typical grocery-bot run mixes them. Order does not matter. The last successful write for a week is the one the phones show.
+A typical menu-bot run mixes them. Order does not matter. The last successful write for a week is the one the phones show.
 
 1. `list_preview_menus`. If this week is already posted, stop.
 2. `post_week_menu` with the approved meals. Phones show **Menu · Nov 9-15** on the next refresh, and **Nov 9-15 · Preview** in the week picker.

@@ -6,15 +6,22 @@ import assert from 'node:assert/strict';
 import { openDb } from './db.mjs';
 import { createPersistServer } from './persist.mjs';
 
+const API_TOKEN = 'test-api-token-0123456789';
+
 async function withServer(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'recipes-db-'));
   const db = openDb(join(dir, 'recipes.sqlite'));
-  const server = createPersistServer(db);
+  const server = createPersistServer(db, { apiToken: API_TOKEN });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   const base = 'http://127.0.0.1:' + address.port;
-  async function json(path, options) {
-    const res = await fetch(base + path, options);
+  async function json(path, options = {}) {
+    const headers = {
+      Authorization: 'Bearer ' + API_TOKEN,
+      Origin: base,
+      ...(options.headers || {})
+    };
+    const res = await fetch(base + path, { ...options, headers });
     const type = res.headers.get('content-type') || '';
     const raw = await res.text();
     let body = null;
@@ -169,42 +176,43 @@ test('a meal title can carry a side under the dish name', async () => {
       body: JSON.stringify({
         week,
         meals: [
-          { slot: 'B1', title: 'Apple-Cinnamon Oatmeal Bowls' },
-          { slot: 'B2', title: 'Uncured Bacon & Hidden-Spinach Cheddar Plates with avocado and berries' },
-          { slot: 'L1', title: 'Leftover Chili Cheese Lettuce Cups' },
-          { slot: 'L2', title: 'Chicken Strip Salad Plates with carrots and cucumber' },
-          { slot: 'Mon', title: 'Garlic-Butter Sirloin Bites with Cassava Fries & Cucumber Sticks' },
-          { slot: 'Tue', title: 'Hidden-Spinach Turkey Meatloaf Muffins & Cucumber Sticks' },
-          { slot: 'Wed', title: 'Uncured Apple Chicken Sausage Skillet with Peppers & Onions over cauliflower rice' },
-          { slot: 'Thu', title: 'Cheesy Chicken & Cauliflower "Mac" Bake' },
-          { slot: 'Fri', title: 'Beef Chili Bowls with Avocado & Cheese' },
-          { slot: 'Sat', title: 'Crispy Almond Chicken Strips with Carrot–Cucumber Dippers & yogurt ranch' },
-          { slot: 'Sun', title: 'Slow-Cooker Turkey & Vegetable Soup' }
+          { slot: 'B1', title: 'Oatmeal Bowls' },
+          { slot: 'B2', title: 'Yogurt Parfaits with berries' },
+          { slot: 'L1', title: 'Turkey Wraps' },
+          { slot: 'L2', title: 'Tomato Soup with crackers' },
+          { slot: 'Mon', title: 'Bean Tacos with salsa and rice' },
+          { slot: 'Tue', title: 'Baked Lentil Walnut Patties & Cucumber Sticks' },
+          { slot: 'Wed', title: 'Veggie Burgers over toasted buns' },
+          { slot: 'Thu', title: 'Baked Pasta with tomato sauce' },
+          { slot: 'Fri', title: 'Chili Bowls with cheese' },
+          { slot: 'Sat', title: 'Crispy Baked Chicken Strips with carrot sticks' },
+          { slot: 'Sun', title: 'Vegetable Soup' }
         ]
       })
     });
     assert.equal(posted.status, 200);
     assert.deepEqual(posted.body.menus[0].files, [
-      'B1 - Apple-Cinnamon Oatmeal Bowls.png',
-      'B2 - Uncured Bacon & Hidden-Spinach Cheddar Plates.png',
-      'L1 - Leftover Chili Cheese Lettuce Cups.png',
-      'L2 - Chicken Strip Salad Plates.png',
-      'Mon - Garlic-Butter Sirloin Bites.png',
-      'Tue - Hidden-Spinach Turkey Meatloaf Muffins.png',
-      'Wed - Uncured Apple Chicken Sausage Skillet.png',
-      'Thu - Cheesy Chicken & Cauliflower "Mac" Bake.png',
-      'Fri - Beef Chili Bowls.png',
-      'Sat - Crispy Almond Chicken Strips.png',
-      'Sun - Slow-Cooker Turkey & Vegetable Soup.png'
+      'B1 - Oatmeal Bowls.png',
+      'B2 - Yogurt Parfaits.png',
+      'L1 - Turkey Wraps.png',
+      'L2 - Tomato Soup.png',
+      'Mon - Bean Tacos.png',
+      'Tue - Baked Lentil Walnut Patties.png',
+      'Wed - Veggie Burgers.png',
+      'Thu - Baked Pasta.png',
+      'Fri - Chili Bowls.png',
+      'Sat - Crispy Baked Chicken Strips.png',
+      'Sun - Vegetable Soup.png'
     ]);
     assert.deepEqual(posted.body.menus[0].details, {
-      'B2 - Uncured Bacon & Hidden-Spinach Cheddar Plates.png': 'with avocado and berries',
-      'L2 - Chicken Strip Salad Plates.png': 'with carrots and cucumber',
-      'Mon - Garlic-Butter Sirloin Bites.png': 'with Cassava Fries & Cucumber Sticks',
-      'Tue - Hidden-Spinach Turkey Meatloaf Muffins.png': '& Cucumber Sticks',
-      'Wed - Uncured Apple Chicken Sausage Skillet.png': 'with Peppers & Onions over cauliflower rice',
-      'Fri - Beef Chili Bowls.png': 'with Avocado & Cheese',
-      'Sat - Crispy Almond Chicken Strips.png': 'with Carrot–Cucumber Dippers & yogurt ranch'
+      'B2 - Yogurt Parfaits.png': 'with berries',
+      'L2 - Tomato Soup.png': 'with crackers',
+      'Mon - Bean Tacos.png': 'with salsa and rice',
+      'Tue - Baked Lentil Walnut Patties.png': '& Cucumber Sticks',
+      'Wed - Veggie Burgers.png': 'over toasted buns',
+      'Thu - Baked Pasta.png': 'with tomato sauce',
+      'Fri - Chili Bowls.png': 'with cheese',
+      'Sat - Crispy Baked Chicken Strips.png': 'with carrot sticks'
     });
 
     const explicit = await json('/api/menu', {
@@ -212,12 +220,12 @@ test('a meal title can carry a side under the dish name', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         week,
-        meals: [{ slot: 'Sat', title: 'Crispy Almond Chicken Strips', detail: 'with yogurt ranch' }]
+        meals: [{ slot: 'Sat', title: 'Crispy Baked Chicken Strips', detail: 'with yogurt ranch' }]
       })
     });
-    assert.deepEqual(explicit.body.menus[0].files, ['Sat - Crispy Almond Chicken Strips.png']);
+    assert.deepEqual(explicit.body.menus[0].files, ['Sat - Crispy Baked Chicken Strips.png']);
     assert.deepEqual(explicit.body.menus[0].details, {
-      'Sat - Crispy Almond Chicken Strips.png': 'with yogurt ranch'
+      'Sat - Crispy Baked Chicken Strips.png': 'with yogurt ranch'
     });
   });
 });
@@ -325,7 +333,7 @@ test('rejects path-like names and reloads from the file', async () => {
   const base = 'http://127.0.0.1:' + server.address().port;
   const bad = await fetch(base + '/api/cooked', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: base },
     body: JSON.stringify({ week: '../etc', files: ['x.png'], cooked: true })
   });
   assert.equal(bad.status, 400);
@@ -333,7 +341,7 @@ test('rejects path-like names and reloads from the file', async () => {
   const week = '2026-10-26 (Oct 26-Nov 1)';
   const saved = await fetch(base + '/api/cooked', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: base },
     body: JSON.stringify({ week, files: ['Mon - Later Week.png'], cooked: true })
   });
   assert.equal(saved.status, 200);

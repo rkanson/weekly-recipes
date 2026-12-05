@@ -1,6 +1,12 @@
-# Weekly Recipes viewer
+# Recipes viewer
 
 Static recipe card viewer served by nginx. Week folders and images are read from a host directory via JSON autoindex; the web app ships inside the container image.
+
+Setup, environment variables, auth, and hosting (Fly.io and an Always Free alternative): [AGENTS.md](AGENTS.md).
+
+The installed name is **Weekly Recipes** (the page title, the web app manifest `name` / `short_name`, and the Apple home-screen title). A phone that already added the app keeps the previous name until that home-screen icon is removed and the site is added again.
+
+Examples use `https://recipes.example.com`. The image is `ghcr.io/rkanson/recipes-viewer`. The host directory of week folders is `RECIPES_PATH` in `.env`.
 
 ### Recipe file names (per week folder)
 
@@ -26,18 +32,19 @@ Those marks are stored in one SQLite database for the household. Marking a recip
 
 ### Upcoming week preview
 
-The grocery bot can post next week's recipes before the card pictures exist. **Menu** in the week picker lists every posted meal, newest week first. Open it at `/app/menu`. A meal that already has a card opens that card. The others say the picture is still coming. On an earlier week, a **Menu** card under the header names the next posted week and opens that list.
+A menu bot can post next week's recipes before the card pictures exist. **Menu** in the week picker lists every posted meal, newest week first. Open it at `/app/menu`. A meal that already has a card opens that card. The others say the picture is still coming. On an earlier week, a **Menu** card under the header names the next posted week and opens that list.
 
 That week also shows up in the week picker with **Preview** on it. Before any card pictures are in the folder, the week is the same meal list. A meal without a picture yet is a short tile with the dish name. When the card image arrives, the picture replaces that tile.
 
-Posting again replaces that week. An empty meal list removes it. The first time a week is posted, phones that turned on **Notify** get one push named with that week. Posting the same week again does not send another. The site is already behind Cloudflare Access, so the bot sends its service token on the request. This app does not check the token itself.
+Posting again replaces that week. An empty meal list removes it. The first time a week is posted, phones that turned on **Notify** get one push named with that week. Posting the same week again does not send another.
 
 HTTP and MCP write the same list. A bot can use either, or both in one run (for example post with MCP, then have the card builder read `GET /api/state`). [docs/bot-preview.md](docs/bot-preview.md) shows that sequence, the shared meal payload, and both calls.
 
+`PUT` and `POST /api/menu`, and every `POST /api/mcp`, require `Authorization: Bearer <API_TOKEN>`. `API_TOKEN` is the recipes-db environment variable (`openssl rand -base64 32`). Cloudflare Access headers are not accepted by this app. `GET /api/state` stays readable without the token.
+
 ```http
 PUT /api/menu
-CF-Access-Client-Id: <service-token-id>
-CF-Access-Client-Secret: <service-token-secret>
+Authorization: Bearer <API_TOKEN>
 Content-Type: application/json
 
 {
@@ -53,7 +60,7 @@ Content-Type: application/json
 
 Slots are `B1`/`B2`, `L1`/`L2`, `Mon` through `Sun`, and `Bonus`. The dish name is the card filename (`Mon - Turkey Tacos.png`). A side written after `with` or `over`, or after `&` once the dish name is already a few words, stays on the menu under the dish and is left off the filename (`Beef Chili Bowls with Avocado & Cheese` is the card `Fri - Beef Chili Bowls.png` and the line `with Avocado & Cheese`). `detail` is that same line when you want the title to stay the dish name. `files` can be those filenames instead of `meals`. `POST /api/menu` does the same thing.
 
-The same actions are available over MCP at `https://recipes.example.com/api/mcp` (stateless streamable HTTP). Point the bot at that URL and send the Cloudflare Access service token on every request. Tools:
+The same actions are available over MCP at `https://recipes.example.com/api/mcp` (stateless streamable HTTP). Point the bot at that URL and send `Authorization: Bearer <API_TOKEN>` on every request. Tools:
 
 - `post_week_menu` — `week` plus `meals` (`slot`, `title`). Replaces that week. An empty `meals` list removes it.
 - `clear_week_menu` — `week`.
@@ -65,8 +72,7 @@ The same actions are available over MCP at `https://recipes.example.com/api/mcp`
     "recipes": {
       "url": "https://recipes.example.com/api/mcp",
       "headers": {
-        "CF-Access-Client-Id": "<service-token-id>",
-        "CF-Access-Client-Secret": "<service-token-secret>"
+        "Authorization": "Bearer <API_TOKEN>"
       }
     }
   }
@@ -90,25 +96,23 @@ Two things count as a new menu, and the first one wins:
 
 Subscriptions live in the same SQLite file as cooked marks, on the `recipes-db` volume. A subscription is deleted when the push service responds 404 or 410.
 
-The page calls these on the same origin, with cookies (`credentials: 'same-origin'`), so the browser sends the Cloudflare Access `CF_Authorization` cookie:
+The page calls these on the same origin. Subscribe and unsubscribe do not send `API_TOKEN` (the page is public, so the token would not stay secret). recipes-db allows them when the browser `Origin` matches the site, and limits body size, rate, and how many subscriptions can be stored. `GET /api/push/vapid` is public. It returns only the public key.
 
 - `GET /api/push/vapid`
 - `POST /api/push/subscribe`
 - `POST /api/push/unsubscribe`
 
-The service worker script `/app/sw.js` is fetched by the browser, not as a normal page request. A service worker cannot follow a login redirect. If nginx never logs `GET /app/sw.js` while the phone is logging `push-diag` lines that include a register error, Cloudflare Access is answering that URL before the origin. Bypass Access for `/app/sw.js` (and `/sw.js` if you keep the fallback). The script has no secrets. Do not bypass `/api/push/subscribe`.
+The service worker script `/app/sw.js` is fetched by the browser, not as a normal page request. A service worker cannot follow a login redirect. If Access is still in front of some paths, bypass it for `/app/sw.js` (and `/sw.js` if you keep the fallback). The script has no secrets. The on-page diagnostic does not need the server. `POST /api/push/diag` is off unless `PUSH_DIAG=1`, and then it requires `API_TOKEN`.
 
-nginx already proxies `/api/` to `recipes-db` and forwards that cookie. No new hostname, no CORS change, and no Access bypass. Do not publish `/api/push` around Access. Family phones are already signed in. The grocery bot does not call these routes.
+nginx proxies `/api/` to `recipes-db` and forwards `Authorization`. Do not publish recipes-db on a host port. The menu bot does not call the subscribe routes. It calls `/api/menu` and `/api/mcp`, which require the bearer token above.
 
-If the Access application is limited to some paths and leaves out `/api/`, include `/api/` (the app already needs it for cooked marks and menus).
-
-Delivery is the database container calling out to the browser vendor. It does not go back through the Dockflare tunnel:
+Delivery is the database container calling out to the browser vendor. It does not go back through the inbound tunnel:
 
 - `https://web.push.apple.com` for iPhone Home Screen apps
 - `https://fcm.googleapis.com` for Chrome and Android
 - `https://updates.push.services.mozilla.com` for Firefox
 
-Dockflare labels stay as they are. If the NAS firewall blocks outbound HTTPS, allow those hosts. Tapping the notification opens `https://recipes.example.com/app/<date>`, which still goes through Access. An expired session shows the Access login until you sign in again.
+Examples below use `https://recipes.example.com`. Substitute the hostname you actually serve. If the host firewall blocks outbound HTTPS, allow those hosts. Tapping the notification opens `https://recipes.example.com/app/<date>`. If an access proxy is still in front of the site, an expired session shows that proxy's login until you sign in again.
 
 Generate a key pair somewhere with Node. Do not commit it.
 
@@ -123,9 +127,10 @@ Or without this repo:
 docker run --rm node:22-alpine npx --yes web-push@3.6.7 generate-vapid-keys --json
 ```
 
-On the NAS, put this in `.env` next to `docker-compose.yml`. Compose fills `${VAPID_*}` from that file. If Container Manager does not substitute it, set the same three variables on the `recipes-db` service in the project editor.
+On the host, put this in `.env` next to `docker-compose.yml`. Compose fills `${VAPID_*}` from that file. If the host UI does not substitute the file, set the same variables on the `recipes-db` service.
 
 ```
+API_TOKEN=<openssl rand -base64 32>
 VAPID_PUBLIC_KEY=<public key>
 VAPID_PRIVATE_KEY=<private key>
 VAPID_SUBJECT=mailto:you@example.com
@@ -138,28 +143,34 @@ Leave the keys empty to run without notifications. Cooked marks keep working. Re
 ## Run on a NAS (Docker)
 
 1. Publish a release (tag `v*`, e.g. `v1.0.0`) or use `ghcr.io/rkanson/recipes-viewer:latest` after the first release build.
-2. Leave the GHCR package **private** (default). Log the NAS into `ghcr.io` once (see below).
+2. If the GHCR package is private, log the host into `ghcr.io` once (see below).
 3. Use the included [`docker-compose.yml`](docker-compose.yml). The recipe tree is a read-only mount, and cooked state lives on a named volume:
 
    ```yaml
    services:
      recipes-viewer:
-       image: ghcr.io/rkanson/recipes-viewer:latest
-       volumes:
-         - /path/to/Recipes:/recipes:ro
-     recipes-db:
-       image: ghcr.io/rkanson/recipes-viewer:db
+       image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/recipes-viewer:latest}
        environment:
+         FRAME_ANCESTORS: ${FRAME_ANCESTORS:-'self'}
+       volumes:
+         - ${RECIPES_PATH:?Set RECIPES_PATH to the host directory of week folders}:/recipes:ro
+     recipes-db:
+       image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+       environment:
+         API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
          VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
          VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
          VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:you@example.com}
          RECIPES_ROOT: /recipes
+         TRUST_PROXY_HEADER: cf-connecting-ip
        volumes:
          - recipes-db:/data
-         - /path/to/Recipes:/recipes:ro
+         - ${RECIPES_PATH:?Set RECIPES_PATH to the host directory of week folders}:/recipes:ro
    volumes:
      recipes-db:
    ```
+
+   Copy [`.env.example`](.env.example) to `.env` and set `API_TOKEN`, `RECIPES_PATH`, `PUBLIC_HOSTNAME`, and `TUNNEL_UPSTREAM`. Compose will not start while any of those is empty.
 
    Keep the database service named `recipes-db`. The viewer proxies `/api/` to that name. Pin both images from the same release (`latest` and `db`, or `v1.2.3` and `db-1.2.3`).
 

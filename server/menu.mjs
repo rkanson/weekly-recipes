@@ -64,7 +64,7 @@ function fileFromMeal(slot, title, explicitDetail) {
 }
 
 /**
- * Upcoming-week menu posted by the grocery bot.
+ * Upcoming-week menu posted by a menu bot.
  * `meals` use the same slots as card file names (B1, L1, Mon–Sun, Bonus).
  * `files` are exact card filenames. An empty menu clears that week.
  */

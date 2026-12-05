@@ -1,32 +1,60 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { authorized, publicError, sameOrigin } from './auth.mjs';
 import { openDb, readState, setCooked, setShowCooked, unionCooked } from './db.mjs';
+import { clientAddress, createLimiter } from './limit.mjs';
 import { handleMcpMessage, writeMcp } from './mcp.mjs';
 import { createPush, publishMenu, pushDiagLine } from './push.mjs';
 
-function send(res, status, body) {
+const BODY = {
+  '/api/cooked/union': 1_000_000,
+  '/api/push/subscribe': 8_192,
+  '/api/push/unsubscribe': 8_192,
+  '/api/push/diag': 8_192,
+  '/api/menu': 65_536,
+  '/api/mcp': 65_536,
+  '/api/cooked': 65_536,
+  '/api/prefs': 4_096
+};
+
+function send(res, status, body, extra) {
   const payload = body == null ? '' : JSON.stringify(body);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    ...(extra || {})
   });
   res.end(payload);
 }
 
-function readJson(req) {
+function readJson(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let failed = false;
+    const fail = (status, message) => {
+      if (failed) return;
+      failed = true;
+      reject(Object.assign(new Error(message), { status }));
+    };
+    const declared = Number(req.headers['content-length'] || 0);
+    if (Number.isFinite(declared) && declared > limit) {
+      req.resume();
+      fail(413, 'body too large');
+      return;
+    }
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > 1_000_000) {
-        reject(Object.assign(new Error('body too large'), { status: 413 }));
-        req.destroy();
+      if (size > limit) {
+        fail(413, 'body too large');
         return;
       }
-      chunks.push(chunk);
+      if (!failed) chunks.push(chunk);
     });
     req.on('end', () => {
+      if (failed) return;
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw) {
         resolve({});
@@ -35,10 +63,12 @@ function readJson(req) {
       try {
         resolve(JSON.parse(raw));
       } catch {
-        reject(Object.assign(new Error('invalid JSON'), { status: 400 }));
+        fail(400, 'invalid JSON');
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (!failed) reject(err);
+    });
   });
 }
 
@@ -50,40 +80,63 @@ export function pollInterval(raw) {
 
 export function createPersistServer(db, options = {}) {
   const push = options.push || createPush({ publicKey: '', privateKey: '', subject: '' });
+  const apiToken = options.apiToken !== undefined ? options.apiToken : process.env.API_TOKEN || '';
+  const pushDiag = options.pushDiag !== undefined ? options.pushDiag : process.env.PUSH_DIAG === '1';
+  const publicOrigin = options.publicOrigin !== undefined ? options.publicOrigin : process.env.PUBLIC_ORIGIN || '';
+  const trustProxyHeader =
+    options.trustProxyHeader !== undefined ? options.trustProxyHeader : process.env.TRUST_PROXY_HEADER || 'none';
+  const limiter =
+    options.limiter ||
+    createLimiter({
+      windowMs: 60_000,
+      readLimit: 240,
+      writeLimit: 60,
+      ...(options.rateLimit || {})
+    });
+  const subscribeLimiter =
+    options.subscribeLimiter ||
+    createLimiter({
+      windowMs: options.subscribeWindowMs ?? 10 * 60 * 1000,
+      readLimit: options.subscribeLimit ?? 20,
+      writeLimit: options.subscribeLimit ?? 20
+    });
+
+  function tooMany(res, result) {
+    send(res, 429, { error: 'too many requests' }, { 'Retry-After': String(result.retryAfter) });
+  }
+
+  function requireAdmin(req, res) {
+    if (authorized(req, apiToken)) return true;
+    send(res, 401, { error: 'unauthorized' }, { 'WWW-Authenticate': 'Bearer realm="recipes"' });
+    return false;
+  }
+
+  function requireHousehold(req, res) {
+    if (authorized(req, apiToken) || sameOrigin(req, publicOrigin)) return true;
+    send(res, 403, { error: 'forbidden' });
+    return false;
+  }
+
   return createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
     const path = url.pathname;
+    const method = req.method || 'GET';
     try {
-      if (req.method === 'GET' && (path === '/api/health' || path === '/health')) {
+      const kind = method === 'GET' || method === 'HEAD' ? 'read' : 'write';
+      const quota = limiter(clientAddress(req, trustProxyHeader), kind);
+      if (!quota.ok) {
+        tooMany(res, quota);
+        return;
+      }
+      if (method === 'GET' && (path === '/api/health' || path === '/health')) {
         send(res, 200, { ok: true });
         return;
       }
-      if (req.method === 'GET' && path === '/api/state') {
+      if (method === 'GET' && path === '/api/state') {
         send(res, 200, readState(db));
         return;
       }
-      if (req.method === 'PUT' && path === '/api/cooked') {
-        const body = await readJson(req);
-        setCooked(db, body.week, body.files, body.cooked);
-        send(res, 200, readState(db));
-        return;
-      }
-      if (req.method === 'PUT' && path === '/api/prefs') {
-        const body = await readJson(req);
-        setShowCooked(db, body.showCooked);
-        send(res, 200, readState(db));
-        return;
-      }
-      if (path === '/api/mcp') {
-        if (req.method !== 'POST') {
-          send(res, 405, { error: 'method not allowed' });
-          return;
-        }
-        const body = await readJson(req);
-        writeMcp(res, req, await handleMcpMessage(db, body, push));
-        return;
-      }
-      if (req.method === 'GET' && path === '/api/push/vapid') {
+      if (method === 'GET' && path === '/api/push/vapid') {
         if (!push.configured) {
           send(res, 404, { error: 'push is not configured' });
           return;
@@ -91,38 +144,85 @@ export function createPersistServer(db, options = {}) {
         send(res, 200, { publicKey: push.publicKey });
         return;
       }
-      if (req.method === 'POST' && path === '/api/push/diag') {
-        const body = await readJson(req);
+      if (path === '/api/push/diag') {
+        if (!pushDiag) {
+          send(res, 404, { error: 'not found' });
+          return;
+        }
+        if (!requireAdmin(req, res)) return;
+        if (method !== 'POST') {
+          send(res, 405, { error: 'method not allowed' });
+          return;
+        }
+        const body = await readJson(req, BODY[path]);
         console.log('push-diag ' + pushDiagLine(body, req.headers['user-agent'] || ''));
         send(res, 204, null);
         return;
       }
-      if (req.method === 'POST' && path === '/api/push/subscribe') {
-        const body = await readJson(req);
+      if (path === '/api/menu') {
+        if (!requireAdmin(req, res)) return;
+        if (method !== 'PUT' && method !== 'POST') {
+          send(res, 405, { error: 'method not allowed' });
+          return;
+        }
+        const body = await readJson(req, BODY[path]);
+        send(res, 200, await publishMenu(db, body, push));
+        return;
+      }
+      if (path === '/api/mcp') {
+        if (!requireAdmin(req, res)) return;
+        if (method !== 'POST') {
+          send(res, 405, { error: 'method not allowed' });
+          return;
+        }
+        const body = await readJson(req, BODY[path]);
+        writeMcp(res, req, await handleMcpMessage(db, body, push));
+        return;
+      }
+      if (method === 'PUT' && path === '/api/cooked') {
+        if (!requireHousehold(req, res)) return;
+        const body = await readJson(req, BODY[path]);
+        setCooked(db, body.week, body.files, body.cooked);
+        send(res, 200, readState(db));
+        return;
+      }
+      if (method === 'PUT' && path === '/api/prefs') {
+        if (!requireHousehold(req, res)) return;
+        const body = await readJson(req, BODY[path]);
+        setShowCooked(db, body.showCooked);
+        send(res, 200, readState(db));
+        return;
+      }
+      if (method === 'POST' && path === '/api/push/subscribe') {
+        if (!requireHousehold(req, res)) return;
+        const burst = subscribeLimiter(clientAddress(req, trustProxyHeader), 'write');
+        if (!burst.ok) {
+          tooMany(res, burst);
+          return;
+        }
+        const body = await readJson(req, BODY[path]);
         push.addSubscription(db, body);
         send(res, 200, { ok: true });
         return;
       }
-      if (req.method === 'POST' && path === '/api/push/unsubscribe') {
-        const body = await readJson(req);
+      if (method === 'POST' && path === '/api/push/unsubscribe') {
+        if (!requireHousehold(req, res)) return;
+        const body = await readJson(req, BODY[path]);
         push.removeSubscription(db, body && body.endpoint);
         send(res, 200, { ok: true });
         return;
       }
-      if ((req.method === 'PUT' || req.method === 'POST') && path === '/api/menu') {
-        const body = await readJson(req);
-        send(res, 200, await publishMenu(db, body, push));
-        return;
-      }
-      if (req.method === 'POST' && path === '/api/cooked/union') {
-        const body = await readJson(req);
+      if (method === 'POST' && path === '/api/cooked/union') {
+        if (!requireHousehold(req, res)) return;
+        const body = await readJson(req, BODY[path]);
         send(res, 200, unionCooked(db, body));
         return;
       }
       send(res, 404, { error: 'not found' });
     } catch (err) {
-      const status = err && err.status ? err.status : 400;
-      send(res, status, { error: err instanceof Error ? err.message : 'bad request' });
+      const pub = publicError(err);
+      const extra = pub.status === 429 ? { 'Retry-After': '60' } : undefined;
+      send(res, pub.status, { error: pub.message }, extra);
     }
   });
 }
@@ -139,6 +239,9 @@ if (isMain()) {
   const recipesRoot = process.env.RECIPES_ROOT || '';
   const db = openDb(path);
   const push = createPush();
+  if ((process.env.API_TOKEN || '').length < 16) {
+    console.error('API_TOKEN is unset or shorter than 16 characters; /api/menu, /api/mcp, and /api/push/diag are rejected');
+  }
   if (push.configured) {
     push.baseline(db, recipesRoot);
     console.log('menu push enabled');

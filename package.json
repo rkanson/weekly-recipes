@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test server/persist.test.mjs server/push.test.mjs && playwright test",
+    "test": "npm run build && node --test server/auth.test.mjs server/persist.test.mjs server/push.test.mjs server/limit.test.mjs server/deploy.test.mjs && playwright test",
     "vapid": "node scripts/vapid.mjs",
     "test:ui": "playwright test --ui"
   },

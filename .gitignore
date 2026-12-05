@@ -1,5 +1,7 @@
 node_modules/
 .env
+.env.*
+!.env.example
 push.env
 app.js
 app.js.map

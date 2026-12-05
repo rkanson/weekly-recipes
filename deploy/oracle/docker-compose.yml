@@ -1,0 +1,75 @@
+# Oracle Cloud Always Free VM. Publish only the viewer.
+# recipes-db has no host port. Copy .env.example to /opt/recipes/.env and fill API_TOKEN
+# and the VAPID names. RECIPES_PATH defaults to /opt/recipes/recipes.
+
+services:
+  recipes-db-init:
+    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+    user: "0:0"
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mkdir -p /data && chown -R 1000:1000 /data"]
+    read_only: true
+    volumes:
+      - recipes-db:/data
+    security_opt:
+      - no-new-privileges:true
+
+  recipes-viewer:
+    image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/recipes-viewer:latest}
+    restart: unless-stopped
+    depends_on:
+      - recipes-db
+    read_only: true
+    environment:
+      FRAME_ANCESTORS: ${FRAME_ANCESTORS:-'self'}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /run
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=755
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "80:8080"
+    volumes:
+      - ${RECIPES_PATH:-/opt/recipes/recipes}:/recipes:ro
+    networks:
+      - default
+
+  recipes-db:
+    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    depends_on:
+      recipes-db-init:
+        condition: service_completed_successfully
+    environment:
+      HOME: /tmp
+      DATA_PATH: /data/recipes.sqlite
+      PORT: "8081"
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:you@example.com}
+      RECIPES_ROOT: /recipes
+      TRUST_PROXY_HEADER: cf-connecting-ip
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - recipes-db:/data
+      - ${RECIPES_PATH:-/opt/recipes/recipes}:/recipes:ro
+    networks:
+      - default
+
+volumes:
+  recipes-db:

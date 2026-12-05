@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createECDH, randomBytes } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 import webpush from 'web-push';
 import { openDb } from './db.mjs';
 import { createPersistServer, pollInterval } from './persist.mjs';
-import { createPush, menuNotification, pushDiagLine } from './push.mjs';
+import { createPush, endpointAllowed, isInside, listReadyWeeks, menuNotification, pushDiagLine } from './push.mjs';
+
+const API_TOKEN = 'test-api-token-0123456789';
 
 const repoRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const WEEK_A = '2026-11-09 (Nov 9-15)';
@@ -22,7 +24,7 @@ function pushClient() {
   const push = createPush({
     publicKey: 'test-public',
     privateKey: 'test-private',
-    subject: 'mailto:you@example.com',
+    subject: 'mailto:recipes@example.com',
     sendNotification(subscription, payload, topic) {
       const body = JSON.parse(payload);
       sent.push({ endpoint: subscription.endpoint, body, topic });
@@ -61,13 +63,19 @@ async function withDb(fn) {
 
 async function withServer(push, fn) {
   await withDb(async (db) => {
-    const server = createPersistServer(db, { push });
+    const server = createPersistServer(db, { push, apiToken: API_TOKEN });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const base = 'http://127.0.0.1:' + server.address().port;
     async function json(path, options = {}) {
       const res = await fetch(base + path, {
         ...options,
-        headers: { 'Content-Type': 'application/json', Connection: 'close', ...(options.headers || {}) }
+        headers: {
+          'Content-Type': 'application/json',
+          Connection: 'close',
+          Authorization: 'Bearer ' + API_TOKEN,
+          Origin: base,
+          ...(options.headers || {})
+        }
       });
       const raw = await res.text();
       let body = null;
@@ -121,13 +129,18 @@ test('a push diagnostic is one log line and is not stored', async () => {
   };
   try {
     await withDb(async (db) => {
-      const server = createPersistServer(db);
+      const server = createPersistServer(db, { apiToken: API_TOKEN, pushDiag: true });
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
       const base = 'http://127.0.0.1:' + server.address().port;
       try {
         const res = await fetch(base + '/api/push/diag', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'User-Agent': 'iPhone-test', Connection: 'close' },
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'iPhone-test',
+            Connection: 'close',
+            Authorization: 'Bearer ' + API_TOKEN
+          },
           body: JSON.stringify({ permission: 'default', serviceWorker: true, reason: 'load', endpoint: 'https://secret.example/push' })
         });
         assert.equal(res.status, 204);
@@ -150,6 +163,23 @@ test('a push diagnostic is one log line and is not stored', async () => {
   assert.equal(JSON.stringify(parsed).includes('secret'), false);
 });
 
+test('a recipe symlink outside the mirror is not a new week', async () => {
+  await withDb(async (_db, dir) => {
+    const recipes = join(dir, 'recipes');
+    const outside = join(dir, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'Mon - Secret.png'), 'x');
+    mkdirSync(recipes);
+    symlinkSync(outside, join(recipes, WEEK_A));
+    assert.equal(isInside(recipes, join(recipes, WEEK_A)), false);
+    assert.deepEqual(listReadyWeeks(recipes), []);
+    const real = join(recipes, WEEK_B);
+    mkdirSync(real);
+    writeFileSync(join(real, 'Mon - Soup.png'), 'x');
+    assert.deepEqual(listReadyWeeks(recipes), [WEEK_B]);
+  });
+});
+
 test('notification names the week and opens it', () => {
   assert.deepEqual(menuNotification(WEEK_A), {
     title: 'Nov 9-15',
@@ -166,7 +196,7 @@ test('bad vapid keys leave push off', () => {
   const push = createPush({
     publicKey: 'not-a-key',
     privateKey: 'also-not',
-    subject: 'mailto:you@example.com'
+    subject: 'mailto:recipes@example.com'
   });
   assert.equal(push.configured, false);
   assert.equal(push.publicKey, '');
@@ -182,8 +212,8 @@ test('push stays off until keys are configured', async () => {
       assert.equal(vapid.status, 404);
       const sub = await fetch(base + '/api/push/subscribe', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ endpoint: 'https://push.example/a', keys: { p256dh: 'abc', auth: 'def' } })
+        headers: { 'Content-Type': 'application/json', Origin: base },
+        body: JSON.stringify({ endpoint: 'https://fcm.googleapis.com/fcm/send/a', keys: { p256dh: 'abc', auth: 'def' } })
       });
       assert.equal(sub.status, 503);
     } finally {
@@ -202,7 +232,7 @@ test('a posted menu notifies each device once', async () => {
 
     const blocked = await json('/api/push/subscribe', {
       method: 'POST',
-      body: JSON.stringify({ endpoint: 'http://192.0.2.10/admin', keys: { p256dh: 'abc', auth: 'def' } })
+      body: JSON.stringify({ endpoint: 'http://push.example/admin', keys: { p256dh: 'abc', auth: 'def' } })
     });
     assert.equal(blocked.status, 400);
     const loopback = await json('/api/push/subscribe', {
@@ -211,7 +241,7 @@ test('a posted menu notifies each device once', async () => {
     });
     assert.equal(loopback.status, 400);
 
-    for (const endpoint of ['https://push.example/phone', 'https://push.example/laptop']) {
+    for (const endpoint of ['https://fcm.googleapis.com/fcm/send/phone', 'https://fcm.googleapis.com/fcm/send/laptop']) {
       const saved = await json('/api/push/subscribe', {
         method: 'POST',
         body: JSON.stringify({ endpoint, keys: { p256dh: 'abc', auth: 'def' } })
@@ -221,11 +251,11 @@ test('a posted menu notifies each device once', async () => {
 
     const posted = await json('/api/menu', { method: 'PUT', body: menuBody(WEEK_A, 'Turkey Tacos') });
     assert.equal(posted.status, 200);
-    assert.equal(JSON.stringify(posted.body).includes('push.example'), false);
+    assert.equal(JSON.stringify(posted.body).includes('fcm.googleapis.com'), false);
     assert.equal(sent.length, 2);
     assert.deepEqual(
       sent.map((item) => item.endpoint).sort(),
-      ['https://push.example/laptop', 'https://push.example/phone']
+      ['https://fcm.googleapis.com/fcm/send/laptop', 'https://fcm.googleapis.com/fcm/send/phone']
     );
     assert.equal(sent[0].body.title, 'Nov 9-15');
     assert.equal(sent[0].body.url, '/app/2026-11-09');
@@ -245,7 +275,7 @@ test('a posted menu notifies each device once', async () => {
 
     const removed = await json('/api/push/unsubscribe', {
       method: 'POST',
-      body: JSON.stringify({ endpoint: 'https://push.example/laptop' })
+      body: JSON.stringify({ endpoint: 'https://fcm.googleapis.com/fcm/send/laptop' })
     });
     assert.equal(removed.status, 200);
 
@@ -253,7 +283,7 @@ test('a posted menu notifies each device once', async () => {
     assert.equal(next.status, 200);
     assert.deepEqual(
       sent.slice(2).map((item) => item.endpoint),
-      ['https://push.example/phone']
+      ['https://fcm.googleapis.com/fcm/send/phone']
     );
   });
 });
@@ -265,7 +295,7 @@ test('mcp post uses the same once-per-week record', async () => {
     await json('/api/push/subscribe', {
       method: 'POST',
       body: JSON.stringify({
-        endpoint: 'https://push.example/phone',
+        endpoint: 'https://fcm.googleapis.com/fcm/send/phone',
         keys: { p256dh: 'abc', auth: 'def' }
       })
     });
@@ -298,7 +328,7 @@ test('an expired subscription is removed and the week is not retried', async () 
   const { push, sent } = pushClient();
   await withServer(push, async (json, db) => {
     push.baseline(db, '');
-    for (const endpoint of ['https://push.example/gone', 'https://push.example/ok']) {
+    for (const endpoint of ['https://fcm.googleapis.com/fcm/send/gone', 'https://fcm.googleapis.com/fcm/send/ok']) {
       await json('/api/push/subscribe', {
         method: 'POST',
         body: JSON.stringify({ endpoint, keys: { p256dh: 'abc', auth: 'def' } })
@@ -309,12 +339,12 @@ test('an expired subscription is removed and the week is not retried', async () 
     const left = db.prepare('SELECT endpoint FROM push_subscription').all();
     assert.deepEqual(
       left.map((row) => row.endpoint),
-      ['https://push.example/ok']
+      ['https://fcm.googleapis.com/fcm/send/ok']
     );
     await json('/api/menu', { method: 'PUT', body: menuBody(WEEK_B, 'Soup') });
     assert.deepEqual(
       sent.slice(2).map((item) => item.endpoint),
-      ['https://push.example/ok']
+      ['https://fcm.googleapis.com/fcm/send/ok']
     );
   });
 });
@@ -332,7 +362,7 @@ test('weeks already on disk are not announced, and a new folder is announced onc
 
     push.baseline(db, recipes);
     push.addSubscription(db, {
-      endpoint: 'https://push.example/phone',
+      endpoint: 'https://fcm.googleapis.com/fcm/send/phone',
       keys: { p256dh: 'abc', auth: 'def' }
     });
     await push.scan(db, recipes);
@@ -357,7 +387,7 @@ test('weeks already on disk are not announced, and a new folder is announced onc
     const restarted = createPush({
       publicKey: 'test-public',
       privateKey: 'test-private',
-      subject: 'mailto:you@example.com',
+      subject: 'mailto:recipes@example.com',
       sendNotification(subscription, payload, topic) {
         sent.push({ endpoint: subscription.endpoint, body: JSON.parse(payload), topic });
       }
@@ -378,7 +408,7 @@ test('a menu posted before push is enabled is not announced later', async () => 
     await json('/api/push/subscribe', {
       method: 'POST',
       body: JSON.stringify({
-        endpoint: 'https://push.example/phone',
+        endpoint: 'https://fcm.googleapis.com/fcm/send/phone',
         keys: { p256dh: 'abc', auth: 'def' }
       })
     });
@@ -434,15 +464,17 @@ test('a simulated new menu pushes once, and a restart does not push again', asyn
         PATH: process.env.PATH,
         HOME: process.env.HOME || '/tmp',
         TMPDIR: process.env.TMPDIR || '/tmp',
+        NODE_ENV: 'test',
         NODE_TLS_REJECT_UNAUTHORIZED: '0',
         DATA_PATH: dataPath,
         PORT: '0',
         HOST: '127.0.0.1',
         VAPID_PUBLIC_KEY: keys.publicKey,
         VAPID_PRIVATE_KEY: keys.privateKey,
-        VAPID_SUBJECT: 'mailto:you@example.com',
+        VAPID_SUBJECT: 'mailto:recipes@example.com',
         RECIPES_ROOT: recipes,
-        MENU_POLL_MS: '1000'
+        MENU_POLL_MS: '1000',
+        API_TOKEN: API_TOKEN
       },
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -483,8 +515,16 @@ test('a simulated new menu pushes once, and a restart does not push again', asyn
     throw new Error('server did not listen\n' + logs());
   }
 
-  async function api(port, path, options) {
-    const res = await fetch('http://127.0.0.1:' + port + path, options);
+  async function api(port, path, options = {}) {
+    const base = 'http://127.0.0.1:' + port;
+    const res = await fetch(base + path, {
+      ...options,
+      headers: {
+        Authorization: 'Bearer ' + API_TOKEN,
+        Origin: base,
+        ...(options.headers || {})
+      }
+    });
     const raw = await res.text();
     return { status: res.status, body: raw ? JSON.parse(raw) : null };
   }
@@ -575,4 +615,33 @@ test('a simulated new menu pushes once, and a restart does not push again', asyn
     rmSync(dataDir, { recursive: true, force: true });
     rmSync(certDir, { recursive: true, force: true });
   }
+});
+
+test('push endpoints are limited to browser push hosts', () => {
+  assert.equal(endpointAllowed('https://fcm.googleapis.com/fcm/send/abc'), true);
+  assert.equal(endpointAllowed('https://web.push.apple.com/abc'), true);
+  assert.equal(endpointAllowed('https://api.push.apple.com/abc'), true);
+  assert.equal(endpointAllowed('https://updates.push.services.mozilla.com/wpush/abc'), true);
+  assert.equal(endpointAllowed('https://wns.notify.windows.com/abc'), true);
+  assert.equal(endpointAllowed('https://evil.example/push'), false);
+  assert.equal(endpointAllowed('https://127.0.0.1/push'), false);
+  assert.equal(endpointAllowed('https://fcm.googleapis.com.evil/push'), false);
+  assert.equal(endpointAllowed('http://fcm.googleapis.com/push'), false);
+});
+
+test('a stored endpoint on a disallowed host is deleted and not called', async () => {
+  const { push, sent } = pushClient();
+  await withDb(async (db) => {
+    push.baseline(db, '');
+    const stamp = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO push_subscription (endpoint, p256dh, auth, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run('https://127.0.0.1/push', 'abc', 'def', stamp, stamp);
+    const delivered = await push.sendWeek(db, WEEK_A);
+    assert.equal(delivered, 0);
+    assert.equal(sent.length, 0);
+    const left = db.prepare('SELECT endpoint FROM push_subscription').all();
+    assert.deepEqual(left, []);
+  });
 });

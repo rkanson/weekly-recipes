@@ -1,0 +1,61 @@
+# Fly.io app. One Machine runs nginx and recipes-db because a volume mounts on one Machine.
+# Create the app with `fly apps create`, then `fly deploy --ha=false`.
+# Set secrets with `fly secrets set` (see AGENTS.md). Do not put secret values in this file.
+# Checked against https://fly.io/docs/reference/configuration/ on 2026-12-05.
+
+app = "recipes-viewer"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+  build-target = "fly"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "8081"
+  HOST = "127.0.0.1"
+  DATA_PATH = "/data/recipes.sqlite"
+  RECIPES_ROOT = "/data/recipes"
+  MENU_POLL_MS = "60000"
+  TRUST_PROXY_HEADER = "fly-client-ip"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Stay up. Web Push sends and the recipe-folder scan stop if the Machine stops.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 50
+    hard_limit = 80
+
+  # Public HTTPS only. The origin does not send HSTS, so LAN HTTP is unaffected
+  # when this image is used somewhere else. Fly Proxy adds the header here.
+  [http_service.http_options.response.headers]
+    Strict-Transport-Security = "max-age=15552000"
+
+[[http_service.checks]]
+  grace_period = "20s"
+  interval = "30s"
+  method = "GET"
+  timeout = "5s"
+  path = "/app/"
+
+[[http_service.checks]]
+  grace_period = "20s"
+  interval = "30s"
+  method = "GET"
+  timeout = "5s"
+  path = "/api/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[mounts]
+  source = "recipes_data"
+  destination = "/data"
+  initial_size = "1gb"

@@ -1,16 +1,26 @@
-# Example stack for Synology / NAS. Adjust paths, networks, and Dockflare labels to match your host.
+# Host stack. The operator sets the required names in .env next to this file.
+# Compose refuses to start when a required name is empty.
+# Required: API_TOKEN, RECIPES_PATH, PUBLIC_HOSTNAME, TUNNEL_UPSTREAM.
+# Set FRAME_ANCESTORS to each origin that embeds the page (default 'self').
+# Set TRUSTED_PROXY_CIDRS to the docker network CIDR the tunnel connector uses.
+# Optional: PUBLIC_ORIGIN, RECIPES_VIEWER_IMAGE, RECIPES_DB_IMAGE.
 services:
   recipes-viewer:
-    image: ghcr.io/rkanson/recipes-viewer:latest
+    image: ${RECIPES_VIEWER_IMAGE:-ghcr.io/rkanson/recipes-viewer:latest}
     container_name: recipes-viewer
     restart: unless-stopped
     depends_on:
       - recipes-db
     read_only: true
+    environment:
+      FRAME_ANCESTORS: ${FRAME_ANCESTORS:-'self'}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
     tmpfs:
       - /tmp
       - /var/cache/nginx
       - /run
+      # The unprivileged nginx user (uid 101) renders the site file here at start.
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=755
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -18,28 +28,50 @@ services:
     ports:
       - "8095:8080"
     volumes:
-      - /path/to/Recipes:/recipes:ro
-      # Optional: override nginx (e.g. CSP frame-ancestors). Default config is baked into the image.
-      # - /path/to/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${RECIPES_PATH:?Set RECIPES_PATH to the host directory of week folders}:/recipes:ro
     networks:
       - default
       - cloudflare-net
     labels:
       - com.centurylinklabs.watchtower.enable=false
       - dockflare.enable=true
-      - dockflare.hostname=recipes.example.com
-      - dockflare.service=http://192.0.2.10:8095
+      - dockflare.hostname=${PUBLIC_HOSTNAME:?Set PUBLIC_HOSTNAME to the public hostname}
+      - dockflare.service=${TUNNEL_UPSTREAM:?Set TUNNEL_UPSTREAM to the URL the tunnel uses to reach this service}
+
+  # Chowns the database volume, including an existing sqlite file, before recipes-db drops to uid 1000.
+  # No ports. This service exits after the chown.
+  recipes-db-init:
+    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
+    container_name: recipes-db-init
+    user: "0:0"
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mkdir -p /data && chown -R 1000:1000 /data"]
+    read_only: true
+    volumes:
+      - recipes-db:/data
+    security_opt:
+      - no-new-privileges:true
 
   # Cooked marks, posted menus, and push subscriptions. Keep this service name:
   # the viewer image proxies /api/ to http://recipes-db:8081.
+  # Do not add a ports mapping. This process is only reachable on the compose network.
   recipes-db:
-    image: ghcr.io/rkanson/recipes-viewer:db
+    image: ${RECIPES_DB_IMAGE:-ghcr.io/rkanson/recipes-viewer:db}
     container_name: recipes-db
     restart: unless-stopped
+    user: "1000:1000"
     read_only: true
+    depends_on:
+      recipes-db-init:
+        condition: service_completed_successfully
     environment:
+      HOME: /tmp
       DATA_PATH: /data/recipes.sqlite
       PORT: "8081"
+      # Required. Writes to /api/menu and /api/mcp are rejected when this is unset.
+      # Generate with: openssl rand -base64 32
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env next to docker-compose.yml}
       # Web Push. Generate a key pair with `npm run vapid` and put it in `.env`
       # next to this file. Empty keys leave notifications off.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -48,6 +80,10 @@ services:
       # Same Recipes mirror the viewer serves, read-only. A new week folder
       # is announced when it first contains a recipe image.
       RECIPES_ROOT: /recipes
+      # nginx overwrites this header with the address real_ip accepted.
+      TRUST_PROXY_HEADER: cf-connecting-ip
+      # When set, household writes must send this exact Origin (or a Referer with that origin).
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       # MENU_POLL_MS: "60000"
     tmpfs:
       - /tmp
@@ -57,7 +93,7 @@ services:
       - ALL
     volumes:
       - recipes-db:/data
-      - /path/to/Recipes:/recipes:ro
+      - ${RECIPES_PATH:?Set RECIPES_PATH to the host directory of week folders}:/recipes:ro
     labels:
       - com.centurylinklabs.watchtower.enable=false
 

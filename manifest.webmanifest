@@ -1,7 +1,7 @@
 {
   "name": "Weekly Recipes",
-  "short_name": "Recipes",
-  "description": "This week's family recipe cards",
+  "short_name": "Weekly",
+  "description": "This week's recipe cards",
   "id": "/app/",
   "start_url": "/app/",
   "scope": "/app/",

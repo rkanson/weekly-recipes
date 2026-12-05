@@ -1,5 +1,5 @@
-import { readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import webpush from 'web-push';
 import { setMenu } from './db.mjs';
 import { normalizeMenu } from './menu.mjs';
@@ -46,7 +46,17 @@ function validSubject(subject) {
   }
 }
 
-function endpointAllowed(endpoint) {
+function pushHostAllowed(host) {
+  const name = host.toLowerCase();
+  if (name === 'web.push.apple.com' || name.endsWith('.push.apple.com')) return true;
+  if (name === 'fcm.googleapis.com') return true;
+  if (name === 'updates.push.services.mozilla.com') return true;
+  if (name === 'notify.windows.com' || name.endsWith('.notify.windows.com')) return true;
+  return false;
+}
+
+/** https endpoints on the browser push services only. IP hosts and other names are rejected. */
+export function endpointAllowed(endpoint) {
   if (typeof endpoint !== 'string' || endpoint.length === 0 || endpoint.length > MAX_ENDPOINT) return false;
   let url;
   try {
@@ -55,11 +65,29 @@ function endpointAllowed(endpoint) {
     return false;
   }
   if (url.username || url.password) return false;
-  return url.protocol === 'https:';
+  if (url.protocol !== 'https:') return false;
+  if (pushHostAllowed(url.hostname)) return true;
+  // The integration test posts to a loopback catcher. Production images set NODE_ENV=production.
+  return process.env.NODE_ENV === 'test' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
 }
 
 function validKey(value, max) {
   return typeof value === 'string' && value.length > 0 && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+/** True when `candidate` resolves inside `root`. Symlinks that escape the mirror are rejected. */
+export function isInside(root, candidate) {
+  let rootReal;
+  let candidateReal;
+  try {
+    rootReal = realpathSync(root);
+    candidateReal = realpathSync(candidate);
+  } catch {
+    return false;
+  }
+  if (candidateReal === rootReal) return true;
+  const prefix = rootReal.endsWith(sep) ? rootReal : rootReal + sep;
+  return candidateReal.startsWith(prefix);
 }
 
 /** Week folders that already contain a recipe image. `skip` avoids re-reading announced weeks. */
@@ -86,6 +114,7 @@ export function listReadyWeeks(root, skip) {
       }
     }
     if (!isDir) continue;
+    if (!isInside(root, dir)) continue;
     if (hasRecipeImage(dir)) weeks.push(entry.name);
   }
   return weeks;
@@ -197,6 +226,11 @@ export function createPush(config = {}) {
     let delivered = 0;
     await Promise.all(
       subs.map(async (row) => {
+        if (!endpointAllowed(row.endpoint)) {
+          db.prepare('DELETE FROM push_subscription WHERE endpoint = ?').run(row.endpoint);
+          console.log('removed push subscription for a disallowed host');
+          return;
+        }
         const subscription = { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } };
         try {
           await sender(subscription, payload, note.tag);
@@ -229,6 +263,8 @@ export function createPush(config = {}) {
     return announced;
   }
 
+  const maxSubscriptions = Number.isInteger(config.maxSubscriptions) ? config.maxSubscriptions : 40;
+
   function addSubscription(db, body) {
     if (!configured) throw httpError(503, 'push is not configured');
     const endpoint = body && body.endpoint;
@@ -236,6 +272,11 @@ export function createPush(config = {}) {
     if (!endpointAllowed(endpoint)) throw httpError(400, 'endpoint is invalid');
     if (!keys || !validKey(keys.p256dh, 200) || !validKey(keys.auth, 100)) {
       throw httpError(400, 'subscription keys are invalid');
+    }
+    const existing = db.prepare('SELECT 1 AS ok FROM push_subscription WHERE endpoint = ?').get(endpoint);
+    if (!existing) {
+      const count = db.prepare('SELECT COUNT(*) AS n FROM push_subscription').get();
+      if (count && count.n >= maxSubscriptions) throw httpError(429, 'too many subscriptions');
     }
     const stamp = new Date().toISOString();
     db.prepare(
