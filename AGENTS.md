@@ -213,23 +213,22 @@ Security headers are on the viewer responses (CSP, `X-Content-Type-Options`, `Re
 
 ## Fly.io
 
-Pricing checked **2026-12-05** on Fly's own docs:
+Checked **2026-12-07** on Fly's own docs. Fly's [changelog](https://fly.io/changelog/) lists the Free plan on 2026-11-23.
 
-- [Fly.io resource pricing](https://fly.io/docs/about/pricing/)
 - [Free plan](https://fly.io/docs/about/free-plan)
+- [Fly.io resource pricing](https://fly.io/docs/about/pricing/)
 - [Free waiver for bills under $5](https://fly.io/docs/about/free-waiver)
 - [`fly.toml` reference](https://fly.io/docs/reference/configuration/)
 
-**Fly.io is not a free host for this app.** There is a Free plan for the personal organization, and it is a credit, not an always-on machine.
+This app runs free on Fly's [Free plan](https://fly.io/docs/about/free-plan). The plan is the personal organization. A card on file is required for the **$5** of usage each month. With no card, the account gets **$1** once, and that credit expires after **7 days**. Usage over **$5** in a month moves the organization to Pay As You Go. Pay As You Go bills that whole month's usage at standard rates, including the part the $5 had covered. The Machine keeps running. The [legacy waiver](https://fly.io/docs/about/free-waiver) (a personal Pay As You Go bill under $5 is not charged) is for existing organizations. New organizations start on the Free plan.
 
-- No credit card: **$1** once, and it expires after **7 days**. After that you cannot create resources.
-- With a card: **$5 of usage each month**. If you go past $5, the organization moves to Pay As You Go and the **whole month is billed from the first cent**. The $5 is not taken off the top.
-- The legacy waiver (a personal Pay As You Go bill under $5 is not charged) is for **existing** organizations. New organizations do not get it. They start on the Free plan described above.
-- Prices below are for Ashburn (`iad`) and Secaucus (`ewr`), per 30 days of continuous runtime, from the pricing page: `shared-cpu-1x` 256MB **$2.19**, 512MB **$3.69**, 1GB **$6.70**. A volume is **$0.15 per GB**. Outbound internet data is **$0.02/GB** in North America and Europe. Shared IPv4 is included. A dedicated IPv4 is $2/month and is not required. It is also unavailable until the organization leaves the Free plan.
+[`fly.toml`](fly.toml) is one Machine: `shared-cpu-1x`, **512MB**, `primary_region = "iad"`, `min_machines_running = 1`, `auto_stop_machines = "off"`, and one **1GB** volume (`recipes_data`). Deploy with `fly deploy --ha=false`. A default `fly deploy` starts two Machines.
 
-This app has to stay running so Web Push and the recipe-folder scan work. [`fly.toml`](fly.toml) pins one `shared-cpu-1x` Machine with **512MB** (`$3.69`) and a **1GB** volume (`$0.15`), about **$3.84** before egress. A larger recipe mirror (the Free plan caps a volume at 5GB, which would be $0.75) plus egress can cross $5. Crossing $5 bills the entire month. After the no-card $1 is used or the 7 days pass, you cannot create new resources. The free-plan page does not say an already-running Machine is stopped or deleted.
+Prices are for Ashburn (`iad`) and Secaucus (`ewr`), per 30 days of continuous runtime, from the [pricing page](https://fly.io/docs/about/pricing/): `shared-cpu-1x` 256MB **$2.19**, 512MB **$3.69**, 1GB **$6.70**. A volume is **$0.15 per GB** of provisioned size. Outbound internet data is **$0.02/GB** in North America and Europe. Shared IPv4 is included. Dedicated IPv4 addresses are off the Free plan (**$2/month** on Pay As You Go). The first 10GB of volume snapshots each month are free.
 
-Use Fly when a few dollars a month is acceptable. Do not autostop the Machine.
+This file uses the 512MB Machine (**$3.69**) plus the 1GB volume (**$0.15**): **$3.84** before outbound data. That usage is inside the $5, so the Free plan covers it. The $2.19 figure is the 256MB Machine. Machines are billed by the second, so a 31-day month costs slightly more than the 30-day table and stays under $5 at this size. About **58GB** of outbound data in a 30-day month, on top of this Machine and volume, is where usage reaches $5 (`(5 − 3.84) / 0.02`). Two 512MB Machines plus this volume are **$7.53** per 30 days, which is over $5. A 5GB volume, the Free plan maximum, is **$0.75**; with this Machine that is **$4.44** before outbound data.
+
+Web Push and the recipe-folder scan need the Machine running. Do not autostop it.
 
 ### Deploy on Fly
 
