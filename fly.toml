@@ -2,6 +2,8 @@
 # Create the app with `fly apps create`, then `fly deploy --ha=false`.
 # Set secrets with `fly secrets set` (see AGENTS.md). Do not put secret values in this file.
 # Checked against https://fly.io/docs/reference/configuration/ on 2026-12-05.
+# Free plan: this shared-cpu-1x 512MB Machine in iad is $3.69 per 30 days, plus the 1GB
+# volume at $0.15. That is $3.84 before outbound data, inside the $5. See AGENTS.md.
 
 app = "recipes-viewer"
 primary_region = "iad"
