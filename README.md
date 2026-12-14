@@ -2,7 +2,7 @@
 
 Static recipe card viewer served by nginx. Week folders and images are read from a host directory via JSON autoindex; the web app ships inside the container image.
 
-Setup, environment variables, auth, and hosting (Fly.io and an Always Free alternative): [AGENTS.md](AGENTS.md).
+Setup, environment variables, auth, and hosting: [AGENTS.md](AGENTS.md). Fly runs this app free on the [Free plan](https://fly.io/docs/about/free-plan) with a card on file. Usage over $5 in a month moves the organization to Pay As You Go and bills that whole month. Oracle Cloud Always Free is the other host.
 
 The installed name is **Weekly Recipes** (the page title, the web app manifest `name` / `short_name`, and the Apple home-screen title). A phone that already added the app keeps the previous name until that home-screen icon is removed and the site is added again.
 
