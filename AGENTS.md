@@ -213,20 +213,20 @@ Security headers are on the viewer responses (CSP, `X-Content-Type-Options`, `Re
 
 ## Fly.io
 
-Checked **2026-12-07** on Fly's own docs. Fly's [changelog](https://fly.io/changelog/) lists the Free plan on 2026-11-23.
+Checked **2026-12-14** on Fly's own docs. Fly's [changelog](https://fly.io/changelog/) lists the Free plan on 2026-11-23.
 
 - [Free plan](https://fly.io/docs/about/free-plan)
 - [Fly.io resource pricing](https://fly.io/docs/about/pricing/)
 - [Free waiver for bills under $5](https://fly.io/docs/about/free-waiver)
 - [`fly.toml` reference](https://fly.io/docs/reference/configuration/)
 
-This app runs free on Fly's [Free plan](https://fly.io/docs/about/free-plan). The plan is the personal organization. A card on file is required for the **$5** of usage each month. With no card, the account gets **$1** once, and that credit expires after **7 days**. Usage over **$5** in a month moves the organization to Pay As You Go. Pay As You Go bills that whole month's usage at standard rates, including the part the $5 had covered. The Machine keeps running. The [legacy waiver](https://fly.io/docs/about/free-waiver) (a personal Pay As You Go bill under $5 is not charged) is for existing organizations. New organizations start on the Free plan.
+This app runs free on Fly's [Free plan](https://fly.io/docs/about/free-plan). The plan is the personal organization. A card on file is required for the **$5** of usage each month. With no card, the account gets **$1** once, and that credit expires after **7 days**. While that credit is in use, Fly stops each Machine after 5 minutes of continuous runtime, even if it is busy or autostop is off. The $1 credit does not run this always-on app. Usage over **$5** in a month moves the organization to Pay As You Go and the Machine keeps running. Pay As You Go bills that whole month's usage at standard rates, including the part the $5 had covered. The [legacy waiver](https://fly.io/docs/about/free-waiver) (a personal Pay As You Go bill under $5 is not charged) is for existing organizations. New organizations start on the Free plan.
 
 [`fly.toml`](fly.toml) is one Machine: `shared-cpu-1x`, **512MB**, `primary_region = "iad"`, `min_machines_running = 1`, `auto_stop_machines = "off"`, and one **1GB** volume (`recipes_data`). Deploy with `fly deploy --ha=false`. A default `fly deploy` starts two Machines.
 
 Prices are for Ashburn (`iad`) and Secaucus (`ewr`), per 30 days of continuous runtime, from the [pricing page](https://fly.io/docs/about/pricing/): `shared-cpu-1x` 256MB **$2.19**, 512MB **$3.69**, 1GB **$6.70**. A volume is **$0.15 per GB** of provisioned size. Outbound internet data is **$0.02/GB** in North America and Europe. Shared IPv4 is included. Dedicated IPv4 addresses are off the Free plan (**$2/month** on Pay As You Go). The first 10GB of volume snapshots each month are free.
 
-`fly.toml` uses the 512MB Machine (**$3.69**) plus the 1GB volume (**$0.15**): **$3.84** before outbound data. That usage is inside the $5, so the Free plan covers it. **$2.19** is the 256MB Machine on the same table. Machines are billed by the second, so a 31-day month costs slightly more than the 30-day table and stays under $5 at this size. About **58GB** of outbound data in a 30-day month, on top of this Machine and volume, is where usage reaches $5 (`(5 - 3.84) / 0.02`). Two 512MB Machines plus this volume are **$7.53** per 30 days, which is over $5. A 5GB volume, the Free plan maximum, is **$0.75**; with this Machine that is **$4.44** before outbound data.
+`fly.toml` uses the 512MB Machine (**$3.69**) plus the 1GB volume (**$0.15**): **$3.84** before outbound data. That usage is inside the $5, so the Free plan covers it. **$2.19** is the 256MB Machine on the same table. Machines are billed by the second, so a 31-day month costs slightly more than the 30-day table and stays under $5 at this size. About **58GB** of outbound data in a 30-day month, on top of this Machine and volume, is where usage reaches $5 at the North America and Europe rate of **$0.02/GB** (`(5 - 3.84) / 0.02`). Traffic served from an edge in another region is billed at that edge's rate in both directions: **$0.04/GB** in Asia Pacific, Oceania, and South America, or **$0.12/GB** in Africa and India. Two 512MB Machines plus this volume are **$7.53** per 30 days, which is over $5. A 5GB volume, the Free plan maximum, is **$0.75**; with this Machine that is **$4.44** before outbound data.
 
 Web Push and the recipe-folder scan need the Machine running. Do not autostop it.
 
